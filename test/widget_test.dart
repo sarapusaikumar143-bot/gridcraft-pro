@@ -7,12 +7,13 @@ import 'package:gridcraft_pro/state/app_state.dart';
 import 'package:gridcraft_pro/state/collage_state.dart';
 
 void main() {
-  test('LayoutCatalog provides 1000+ layouts supporting 1 to 50 photos', () {
-    final all = LayoutCatalog.allLayouts;
-    expect(all.length, greaterThanOrEqualTo(1000));
-    expect(LayoutCatalog.forPhotoCount(1), isNotEmpty);
-    expect(LayoutCatalog.forPhotoCount(50), isNotEmpty);
-    expect(LayoutCatalog.forPhotoCount(50).first.cells.length, 50);
+  test('LayoutCatalog provides 50+ layouts per count supporting 1 to 200 photos', () {
+    final layoutsFor4 = LayoutCatalog.forPhotoCount(4);
+    expect(layoutsFor4.length, greaterThanOrEqualTo(50));
+
+    final layoutsFor200 = LayoutCatalog.forPhotoCount(200);
+    expect(layoutsFor200.length, greaterThanOrEqualTo(50));
+    expect(layoutsFor200.first.cells.length, 200);
   });
 
   test('CollageState supports swapping slots and undo/redo', () {
@@ -34,10 +35,13 @@ void main() {
     expect(state.slots[0].label, secondLabel);
   });
 
-  testWidgets('GridCraftProApp renders SplashScreen', (tester) async {
+  testWidgets('GridCraftProApp has all features unlocked and renders SplashScreen', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final appState = AppState();
     await appState.init();
+
+    expect(appState.isPro, isTrue);
+    expect(appState.adsRemoved, isTrue);
 
     await tester.pumpWidget(
       MultiProvider(

@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/pro_badge.dart';
+import '../../core/widgets/shape_clipper.dart';
 import '../../data/models/collage_models.dart';
+import '../../data/services/export_service.dart';
 import '../../data/services/layout_catalog.dart';
 import '../../state/app_state.dart';
 import '../../state/collage_state.dart';
@@ -87,6 +88,24 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
     return result == 'discard';
   }
 
+  Future<void> _exportCollage() async {
+    final collage = context.read<CollageState>();
+    collage.selectSlot(null);
+    await Future.delayed(const Duration(milliseconds: 50));
+    final pngBytes = await ExportService.captureBoundary(_canvasKey);
+    if (!mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExportShareScreen(
+          title: widget.initialTitle,
+          photoCount: collage.slots.length,
+          capturedPngBytes: pngBytes,
+        ),
+      ),
+    );
+  }
+
   void _showHelpDialog() {
     showDialog<void>(
       context: context,
@@ -97,7 +116,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
           '• Tap any photo to zoom, rotate, flip, or open Photo Editor PRO.\n'
           '• Long-press and drag any photo onto another cell to swap positions.\n'
           '• Drag the blue resize handle on a selected cell to adjust grid proportions.\n'
-          '• Use Undo/Redo anytime at the top bar.',
+          '• Choose from 58+ layout styles & shapes across 8 categories.',
         ),
         actions: [
           FilledButton(
@@ -221,28 +240,19 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
             ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
-              child: FilledButton(
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ExportShareScreen(
-                        title: widget.initialTitle,
-                        photoCount: collage.slots.length,
-                      ),
-                    ),
-                  );
-                },
+              child: FilledButton.icon(
+                onPressed: _exportCollage,
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text(
+                  'Export',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.electricBlue,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
-                ),
-                child: const Text(
-                  'Save',
-                  style: TextStyle(fontWeight: FontWeight.w800),
                 ),
               ),
             ),
@@ -430,7 +440,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     SizedBox(
-                      height: 124,
+                      height: 128,
                       child: _buildDockPanel(context, collage),
                     ),
                     const Divider(height: 1),
@@ -535,13 +545,14 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
     final gap = collage.innerSpacing / 2;
     final left = cell.x * totalW + gap;
     final top = cell.y * totalH + gap;
-    final width = (cell.w * totalW - gap * 2).clamp(16.0, totalW);
-    final height = (cell.h * totalH - gap * 2).clamp(16.0, totalH);
+    final width = (cell.w * totalW - gap * 2).clamp(12.0, totalW);
+    final height = (cell.h * totalH - gap * 2).clamp(12.0, totalH);
     final isSelected = collage.selectedSlotIndex == i;
 
-    final content = ClipRRect(
-      borderRadius: BorderRadius.circular(
-        cell.shape == CellShape.circle ? 999 : collage.cornerRadius,
+    final content = ClipPath(
+      clipper: CellShapeClipper(
+        shape: cell.shape,
+        cornerRadius: collage.cornerRadius,
       ),
       child: Stack(
         fit: StackFit.expand,
@@ -557,7 +568,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                     ? Image.file(
                         File(slot.filePath!),
                         fit: BoxFit.cover,
-                        cacheWidth: 640,
+                        cacheWidth: collage.slots.length > 30 ? 280 : 640,
                       )
                     : Container(
                         decoration: BoxDecoration(
@@ -576,7 +587,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                             style: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.w700,
-                              fontSize: 12,
+                              fontSize: 11,
                             ),
                           ),
                         ),
@@ -588,7 +599,6 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
             Container(
               decoration: BoxDecoration(
                 border: Border.all(color: AppColors.electricBlue, width: 2.5),
-                borderRadius: BorderRadius.circular(collage.cornerRadius),
               ),
             ),
           if (isSelected)
@@ -650,7 +660,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
 
   Widget _buildDockPanel(BuildContext context, CollageState collage) {
     switch (_dockTab) {
-      case 0: // Layout (1000+ categorized)
+      case 0: // Layout (58+ designs across 8 categories, all unlocked)
         final layouts = LayoutCatalog.forPhotoCount(
           collage.slots.length,
           category: _layoutCategory,
@@ -658,7 +668,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
         return Column(
           children: [
             SizedBox(
-              height: 36,
+              height: 40,
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -667,7 +677,8 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: ChoiceChip(
-                      label: Text(cat.label, style: const TextStyle(fontSize: 11)),
+                      label:
+                          Text(cat.label, style: const TextStyle(fontSize: 11)),
                       selected: active,
                       onSelected: (_) => setState(() => _layoutCategory = cat),
                     ),
@@ -678,24 +689,22 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
             Expanded(
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 itemCount: layouts.length,
                 itemBuilder: (context, idx) {
                   final l = layouts[idx];
                   final active = l.id == collage.layout.id;
                   return GestureDetector(
-                    onTap: () {
-                      if (l.isPro && !context.read<AppState>().isPro) {
-                        showProPaywallSheet(context);
-                        return;
-                      }
-                      collage.setLayout(l);
-                    },
+                    onTap: () => collage.setLayout(l),
                     child: Container(
-                      width: 66,
+                      width: 78,
                       margin: const EdgeInsets.only(right: 10),
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
+                        color: active
+                            ? AppColors.electricBlue.withValues(alpha: 0.12)
+                            : null,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(
                           color: active
@@ -704,33 +713,20 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                           width: active ? 2 : 1,
                         ),
                       ),
-                      child: Stack(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Center(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.grid_view_rounded,
-                                    size: 24,
-                                    color: active
-                                        ? AppColors.electricBlue
-                                        : null),
-                                const SizedBox(height: 4),
-                                Text(
-                                  l.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 10),
-                                ),
-                              ],
-                            ),
+                          Icon(Icons.grid_view_rounded,
+                              size: 22,
+                              color: active ? AppColors.electricBlue : null),
+                          const SizedBox(height: 4),
+                          Text(
+                            l.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 10),
                           ),
-                          if (l.isPro)
-                            const Positioned(
-                              top: 0,
-                              right: 0,
-                              child: ProCrownBadge(mini: true),
-                            ),
                         ],
                       ),
                     ),
@@ -849,7 +845,8 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                     decoration: BoxDecoration(
                       color: c,
                       shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.lightBorder, width: 2),
+                      border:
+                          Border.all(color: AppColors.lightBorder, width: 2),
                     ),
                   ),
                 )),
@@ -962,7 +959,9 @@ class _SelectedCellToolbar extends StatelessWidget {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => const PhotoEditorScreen()),
+                MaterialPageRoute(
+                  builder: (_) => PhotoEditorScreen(initialFilePath: slot.filePath),
+                ),
               );
             },
             icon: const Icon(Icons.tune_rounded, size: 16),

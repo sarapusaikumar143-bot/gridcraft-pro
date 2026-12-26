@@ -1,19 +1,26 @@
+import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/services/export_service.dart';
 import '../../state/app_state.dart';
 import '../export/export_share_screen.dart';
 
 class PhotoEditorScreen extends StatefulWidget {
-  const PhotoEditorScreen({super.key});
+  final String? initialFilePath;
+
+  const PhotoEditorScreen({super.key, this.initialFilePath});
 
   @override
   State<PhotoEditorScreen> createState() => _PhotoEditorScreenState();
 }
 
 class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
-  int _activeTab = 0; // 0: Crop, 1: Filters, 2: Neon, 3: Text, 4: Doodle
+  final GlobalKey _canvasKey = GlobalKey();
+  String? _photoPath;
+  int _activeTab = 0; // 0: Crop, 1: Filters, 2: Neon, 3: Text, 4: Adjust
   double _brightness = 0.0;
   double _saturation = 1.0;
   double _rotation = 0.0;
@@ -41,6 +48,24 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     'Insta Bokeh Blur',
   ];
 
+  @override
+  void initState() {
+    super.initState();
+    _photoPath = widget.initialFilePath;
+  }
+
+  Future<void> _pickGalleryPhoto() async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 95,
+      );
+      if (picked != null && mounted) {
+        setState(() => _photoPath = picked.path);
+      }
+    } catch (_) {}
+  }
+
   Future<void> _importCustomFont() async {
     try {
       final result = await FilePicker.pickFiles(
@@ -58,9 +83,26 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
       if (!mounted) return;
       context.read<AppState>().addImportedFont('CustomDisplay.ttf');
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Added sample custom font: CustomDisplay.ttf')),
+        const SnackBar(
+            content: Text('Added sample custom font: CustomDisplay.ttf')),
       );
     }
+  }
+
+  Future<void> _exportEditedPhoto() async {
+    final pngBytes = await ExportService.captureBoundary(_canvasKey);
+    if (!mounted) return;
+    context.read<AppState>().incrementEditedPhotos();
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExportShareScreen(
+          title: 'Edited Photo PRO',
+          photoCount: 1,
+          capturedPngBytes: pngBytes,
+        ),
+      ),
+    );
   }
 
   @override
@@ -68,28 +110,26 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
     final filterColor = _filters
         .firstWhere((f) => f.$1 == _selectedFilter, orElse: () => _filters.first)
         .$2;
+    final hasFile = _photoPath != null && File(_photoPath!).existsSync();
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Photo Editor PRO'),
         actions: [
-          FilledButton(
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => const ExportShareScreen(
-                    title: 'Edited Photo PRO',
-                    photoCount: 1,
-                  ),
-                ),
-              );
-            },
+          IconButton(
+            tooltip: 'Pick Photo from Gallery',
+            onPressed: _pickGalleryPhoto,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+          ),
+          FilledButton.icon(
+            onPressed: _exportEditedPhoto,
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Export',
+                style: TextStyle(fontWeight: FontWeight.w800)),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.warmAmber,
               foregroundColor: Colors.black,
             ),
-            child: const Text('Export', style: TextStyle(fontWeight: FontWeight.w800)),
           ),
           const SizedBox(width: 12),
         ],
@@ -103,123 +143,160 @@ class _PhotoEditorScreenState extends State<PhotoEditorScreen> {
                 padding: const EdgeInsets.all(20),
                 child: AspectRatio(
                   aspectRatio: 4 / 5,
-                  child: Transform.rotate(
-                    angle: _rotation,
-                    child: Transform.scale(
-                      scaleX: _flipH ? -1 : 1,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(22),
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Color(0xFF0EA5E9),
-                              Color(0xFF6366F1),
-                              Color(0xFFEC4899),
+                  child: RepaintBoundary(
+                    key: _canvasKey,
+                    child: Transform.rotate(
+                      angle: _rotation,
+                      child: Transform.scale(
+                        scaleX: _flipH ? -1 : 1,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(22),
+                            gradient: hasFile
+                                ? null
+                                : const LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      Color(0xFF0EA5E9),
+                                      Color(0xFF6366F1),
+                                      Color(0xFFEC4899),
+                                    ],
+                                  ),
+                            boxShadow: [
+                              if (_neonEffect != 'None')
+                                BoxShadow(
+                                  color: _neonColor.withValues(alpha: 0.65),
+                                  blurRadius: 28,
+                                  spreadRadius: 4,
+                                ),
+                            ],
+                            border: _neonEffect == 'Neon Outline'
+                                ? Border.all(color: _neonColor, width: 4)
+                                : null,
+                          ),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(22),
+                                child: ColorFiltered(
+                                  colorFilter: ColorFilter.mode(
+                                    filterColor.withValues(
+                                      alpha:
+                                          (_saturation * 0.35).clamp(0.0, 0.7),
+                                    ),
+                                    BlendMode.srcATop,
+                                  ),
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (hasFile)
+                                        Image.file(
+                                          File(_photoPath!),
+                                          fit: BoxFit.cover,
+                                        )
+                                      else
+                                        GestureDetector(
+                                          onTap: _pickGalleryPhoto,
+                                          child: const Column(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.center,
+                                            children: [
+                                              Icon(
+                                                Icons
+                                                    .add_photo_alternate_rounded,
+                                                size: 84,
+                                                color: Colors.white70,
+                                              ),
+                                              SizedBox(height: 8),
+                                              Text(
+                                                'Tap to Pick Gallery Photo',
+                                                style: TextStyle(
+                                                  color: Colors.white,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      if (_brightness != 0)
+                                        Container(
+                                          color: _brightness > 0
+                                              ? Colors.white.withValues(
+                                                  alpha: (_brightness * 0.35)
+                                                      .clamp(0.0, 0.5),
+                                                )
+                                              : Colors.black.withValues(
+                                                  alpha: (-_brightness * 0.45)
+                                                      .clamp(0.0, 0.6),
+                                                ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (_neonEffect == 'Spiral Wings')
+                                Center(
+                                  child: Icon(
+                                    Icons.all_inclusive_rounded,
+                                    size: 180,
+                                    color: _neonColor.withValues(alpha: 0.5),
+                                  ),
+                                ),
+                              if (_neonEffect == 'Drip Glow')
+                                Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: Container(
+                                    height: 44,
+                                    decoration: BoxDecoration(
+                                      borderRadius: const BorderRadius.vertical(
+                                          bottom: Radius.circular(22)),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.transparent,
+                                          _neonColor.withValues(alpha: 0.65),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (_neonEffect == 'Insta Bokeh Blur')
+                                IgnorePointer(
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(22),
+                                      border: Border.all(
+                                        color:
+                                            Colors.white.withValues(alpha: 0.35),
+                                        width: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              if (_captionText.isNotEmpty)
+                                Center(
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 14, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      _captionText,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
-                          boxShadow: [
-                            if (_neonEffect != 'None')
-                              BoxShadow(
-                                color: _neonColor.withValues(alpha: 0.65),
-                                blurRadius: 28,
-                                spreadRadius: 4,
-                              ),
-                          ],
-                          border: _neonEffect == 'Neon Outline'
-                              ? Border.all(color: _neonColor, width: 4)
-                              : null,
-                        ),
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(22),
-                              child: ColorFiltered(
-                                colorFilter: ColorFilter.mode(
-                                  filterColor.withValues(
-                                    alpha: (_saturation * 0.35).clamp(0.0, 0.7),
-                                  ),
-                                  BlendMode.srcATop,
-                                ),
-                                child: Container(
-                                  color: _brightness >= 0
-                                      ? Colors.white.withValues(
-                                          alpha: (_brightness * 0.35).clamp(0.0, 0.5),
-                                        )
-                                      : Colors.black.withValues(
-                                          alpha: (-_brightness * 0.45).clamp(0.0, 0.6),
-                                        ),
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.portrait_rounded,
-                                      size: 112,
-                                      color: Colors.white70,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (_neonEffect == 'Spiral Wings')
-                              Center(
-                                child: Icon(
-                                  Icons.all_inclusive_rounded,
-                                  size: 180,
-                                  color: _neonColor.withValues(alpha: 0.5),
-                                ),
-                              ),
-                            if (_neonEffect == 'Drip Glow')
-                              Align(
-                                alignment: Alignment.bottomCenter,
-                                child: Container(
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    borderRadius: const BorderRadius.vertical(
-                                        bottom: Radius.circular(22)),
-                                    gradient: LinearGradient(
-                                      begin: Alignment.topCenter,
-                                      end: Alignment.bottomCenter,
-                                      colors: [
-                                        Colors.transparent,
-                                        _neonColor.withValues(alpha: 0.65),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (_neonEffect == 'Insta Bokeh Blur')
-                              IgnorePointer(
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(22),
-                                    border: Border.all(
-                                      color: Colors.white.withValues(alpha: 0.35),
-                                      width: 14,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (_captionText.isNotEmpty)
-                              Center(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black54,
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Text(
-                                    _captionText,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
                         ),
                       ),
                     ),

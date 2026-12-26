@@ -7,31 +7,43 @@ import '../data/services/draft_database.dart';
 class AppState extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   bool _onboardingDone = false;
-  bool _isPro = false;
-  bool _adsRemoved = false;
+
+  // All studio features are unlocked for free (no subscriptions/ads)
+  final bool isPro = true;
+  final bool adsRemoved = true;
+
   String _resolutionId = 'hd';
-  bool _highQuality = true;
+  String _exportFormat = 'JPG';
+  int _qualityPercent = 90;
+  int _customWidth = 2048;
+  int _customHeight = 2048;
   String _language = 'English';
   String _savePath = AppConstants.defaultSavePath;
-  int _cacheBytes = 48128; // ~47 KB initial cache
-  String _userName = 'Guest Creator';
+  int _cacheBytes = 48128;
+  String _userName = 'Creative Studio';
+  String _userBio = 'Collage Artist • Photography & AI Edits';
   bool _isSignedIn = false;
   int _savedCreationsCount = 12;
+  int _editedPhotosCount = 8;
   final List<String> _importedFonts = [];
   List<CollageDraft> _drafts = [];
 
   ThemeMode get themeMode => _themeMode;
   bool get onboardingDone => _onboardingDone;
-  bool get isPro => _isPro;
-  bool get adsRemoved => _adsRemoved;
   String get resolutionId => _resolutionId;
-  bool get highQuality => _highQuality;
+  String get exportFormat => _exportFormat;
+  int get qualityPercent => _qualityPercent;
+  int get customWidth => _customWidth;
+  int get customHeight => _customHeight;
+  bool get highQuality => _qualityPercent >= 90;
   String get language => _language;
   String get savePath => _savePath;
   int get cacheBytes => _cacheBytes;
   String get userName => _userName;
+  String get userBio => _userBio;
   bool get isSignedIn => _isSignedIn;
   int get savedCreationsCount => _savedCreationsCount;
+  int get editedPhotosCount => _editedPhotosCount;
   List<String> get importedFonts => List.unmodifiable(_importedFonts);
   List<CollageDraft> get drafts => List.unmodifiable(_drafts);
 
@@ -46,13 +58,18 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _onboardingDone = prefs.getBool('onboardingDone') ?? false;
-    _isPro = prefs.getBool('isPro') ?? false;
-    _adsRemoved = prefs.getBool('adsRemoved') ?? _isPro;
     _resolutionId = prefs.getString('resolutionId') ?? 'hd';
-    _highQuality = prefs.getBool('highQuality') ?? true;
+    _exportFormat = prefs.getString('exportFormat') ?? 'JPG';
+    _qualityPercent = prefs.getInt('qualityPercent') ?? 90;
+    _customWidth = prefs.getInt('customWidth') ?? 2048;
+    _customHeight = prefs.getInt('customHeight') ?? 2048;
     _language = prefs.getString('language') ?? 'English';
     _savePath = prefs.getString('savePath') ?? AppConstants.defaultSavePath;
+    _userName = prefs.getString('userName') ?? 'Creative Studio';
+    _userBio = prefs.getString('userBio') ??
+        'Collage Artist • Photography & AI Edits';
     _savedCreationsCount = prefs.getInt('savedCreationsCount') ?? 12;
+    _editedPhotosCount = prefs.getInt('editedPhotosCount') ?? 8;
     final themeIndex = prefs.getInt('themeMode') ?? 0;
     _themeMode = ThemeMode.values[themeIndex.clamp(0, 2)];
     await loadDrafts();
@@ -63,9 +80,7 @@ class AppState extends ChangeNotifier {
     try {
       _drafts = await DraftDatabase.instance.getAllDrafts();
       notifyListeners();
-    } catch (_) {
-      // Ignore if running in widget tests without sqflite platform channel
-    }
+    } catch (_) {}
   }
 
   Future<void> saveDraft(CollageDraft draft) async {
@@ -103,20 +118,6 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> upgradeToPro() async {
-    _isPro = true;
-    _adsRemoved = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('isPro', true);
-    await prefs.setBool('adsRemoved', true);
-    notifyListeners();
-  }
-
-  Future<void> restorePurchases() async {
-    // Simulated restore hook for Google Play Billing
-    notifyListeners();
-  }
-
   Future<void> setResolution(String id) async {
     _resolutionId = id;
     final prefs = await SharedPreferences.getInstance();
@@ -124,10 +125,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> setHighQuality(bool value) async {
-    _highQuality = value;
+  Future<void> setExportFormat(String format) async {
+    _exportFormat = format;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('highQuality', value);
+    await prefs.setString('exportFormat', format);
+    notifyListeners();
+  }
+
+  Future<void> setQualityPercent(int percent) async {
+    _qualityPercent = percent;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('qualityPercent', percent);
+    notifyListeners();
+  }
+
+  Future<void> setCustomSize(int width, int height) async {
+    _customWidth = width.clamp(256, 8192);
+    _customHeight = height.clamp(256, 8192);
+    _resolutionId = 'custom';
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('customWidth', _customWidth);
+    await prefs.setInt('customHeight', _customHeight);
+    await prefs.setString('resolutionId', 'custom');
     notifyListeners();
   }
 
@@ -145,12 +164,12 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleRemoveAds(bool value) {
-    if (_isPro) {
-      _adsRemoved = true;
-    } else {
-      _adsRemoved = value;
-    }
+  Future<void> updateProfile({required String name, required String bio}) async {
+    _userName = name;
+    _userBio = bio;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('userName', name);
+    await prefs.setString('userBio', bio);
     notifyListeners();
   }
 
@@ -159,16 +178,25 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void incrementSavedCreations() async {
+  Future<void> incrementSavedCreations() async {
     _savedCreationsCount++;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('savedCreationsCount', _savedCreationsCount);
     notifyListeners();
   }
 
+  Future<void> incrementEditedPhotos() async {
+    _editedPhotosCount++;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('editedPhotosCount', _editedPhotosCount);
+    notifyListeners();
+  }
+
   void toggleGoogleSignIn() {
     _isSignedIn = !_isSignedIn;
-    _userName = _isSignedIn ? 'Alex Rivera' : 'Guest Creator';
+    if (_isSignedIn && _userName == 'Creative Studio') {
+      _userName = 'Alex Rivera';
+    }
     notifyListeners();
   }
 

@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:photo_manager/photo_manager.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
@@ -9,17 +11,17 @@ import '../collage/collage_studio_screen.dart';
 
 class _PickerItem {
   final String id;
+  final AssetEntity? asset;
   final String? filePath;
   final Color color;
   final String label;
-  final String album;
 
   const _PickerItem({
     required this.id,
+    this.asset,
     this.filePath,
     required this.color,
     required this.label,
-    required this.album,
   });
 }
 
@@ -31,10 +33,13 @@ class MultiPhotoPickerScreen extends StatefulWidget {
 }
 
 class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
-  static const _albums = ['All Photos', 'Camera', 'WhatsApp', 'Screenshots'];
-  String _selectedAlbum = 'All Photos';
-  final List<_PickerItem> _galleryItems = [];
+  List<AssetPathEntity> _albums = [];
+  AssetPathEntity? _selectedAlbum;
+  List<_PickerItem> _items = [];
   final List<_PickerItem> _selected = [];
+  final Map<String, Uint8List> _thumbCache = {};
+  bool _loading = true;
+  bool _permissionDenied = false;
 
   static const _palette = [
     Color(0xFF38BDF8),
@@ -43,29 +48,93 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
     Color(0xFFFB923C),
     Color(0xFF34D399),
     Color(0xFFA78BFA),
-    Color(0xFFFBBF24),
-    Color(0xFF60A5FA),
-    Color(0xFFEC4899),
-    Color(0xFF2DD4BF),
   ];
 
   @override
   void initState() {
     super.initState();
-    for (int i = 0; i < 60; i++) {
-      final album = _albums[1 + (i % 3)];
-      _galleryItems.add(_PickerItem(
-        id: 'sample_$i',
-        color: _palette[i % _palette.length],
-        label: 'IMG_${1001 + i}',
-        album: album,
-      ));
+    _loadDeviceGallery();
+  }
+
+  Future<void> _loadDeviceGallery() async {
+    setState(() => _loading = true);
+    try {
+      final perm = await PhotoManager.requestPermissionExtend();
+      if (!perm.isAuth && !perm.hasAccess) {
+        if (!mounted) return;
+        setState(() {
+          _permissionDenied = true;
+          _loading = false;
+        });
+        return;
+      }
+
+      final albums = await PhotoManager.getAssetPathList(
+        type: RequestType.image,
+        filterOption: FilterOptionGroup(
+          orders: [
+            const OrderOption(type: OrderOptionType.createDate, asc: false),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+      if (albums.isEmpty) {
+        _loadFallbackSamples();
+        return;
+      }
+
+      _albums = albums;
+      _selectedAlbum = albums.first;
+      await _loadAlbumAssets(albums.first);
+    } catch (_) {
+      _loadFallbackSamples();
     }
   }
 
-  List<_PickerItem> get _filteredItems {
-    if (_selectedAlbum == 'All Photos') return _galleryItems;
-    return _galleryItems.where((e) => e.album == _selectedAlbum).toList();
+  Future<void> _loadAlbumAssets(AssetPathEntity album) async {
+    setState(() => _loading = true);
+    final assets = await album.getAssetListPaged(page: 0, size: 300);
+    if (!mounted) return;
+    setState(() {
+      _items = assets
+          .map((a) => _PickerItem(
+                id: a.id,
+                asset: a,
+                color: AppColors.electricBlue,
+                label: a.title ?? 'Photo',
+              ))
+          .toList();
+      _loading = false;
+    });
+  }
+
+  void _loadFallbackSamples() {
+    if (!mounted) return;
+    setState(() {
+      _items = List.generate(
+        30,
+        (i) => _PickerItem(
+          id: 'sample_$i',
+          color: _palette[i % _palette.length],
+          label: 'Photo ${i + 1}',
+        ),
+      );
+      _loading = false;
+    });
+  }
+
+  Future<Uint8List?> _getThumb(_PickerItem item) async {
+    if (item.asset == null) return null;
+    if (_thumbCache.containsKey(item.id)) return _thumbCache[item.id];
+    final data = await item.asset!.thumbnailDataWithSize(
+      const ThumbnailSize.square(260),
+      quality: 85,
+    );
+    if (data != null) {
+      _thumbCache[item.id] = data;
+    }
+    return data;
   }
 
   void _toggleItem(_PickerItem item) {
@@ -76,7 +145,7 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
       if (_selected.length >= AppConstants.maxCollagePhotos) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Maximum 50 photos can be combined in one collage.'),
+            content: Text('Maximum 200 photos can be combined in one collage.'),
           ),
         );
         return;
@@ -85,41 +154,44 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
     }
   }
 
-  Future<void> _pickFromDeviceGallery() async {
+  Future<void> _pickViaSystemPicker() async {
     try {
       final picker = ImagePicker();
       final files = await picker.pickMultiImage(
         limit: AppConstants.maxCollagePhotos,
-        imageQuality: 85,
+        imageQuality: 95,
       );
       if (files.isEmpty || !mounted) return;
       setState(() {
         for (final f in files) {
           if (_selected.length >= AppConstants.maxCollagePhotos) break;
           final item = _PickerItem(
-            id: 'device_${f.path}',
+            id: 'picked_${f.path}',
             filePath: f.path,
             color: AppColors.electricBlue,
             label: f.name,
-            album: 'Camera',
           );
-          _galleryItems.insert(0, item);
+          _items.insert(0, item);
           _selected.add(item);
         }
       });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Opened sample gallery (device picker unavailable here).'),
-        ),
-      );
-    }
+    } catch (_) {}
   }
 
-  void _proceedToStudio() {
+  Future<void> _proceedToStudio() async {
     if (_selected.isEmpty) return;
-    final paths = _selected.map((e) => e.filePath).toList();
+    final paths = <String?>[];
+    for (final item in _selected) {
+      if (item.filePath != null) {
+        paths.add(item.filePath);
+      } else if (item.asset != null) {
+        final file = await item.asset!.file;
+        paths.add(file?.path);
+      } else {
+        paths.add(null);
+      }
+    }
+    if (!mounted) return;
     context.read<CollageState>().loadWithSamplePhotos(
           _selected.length,
           filePaths: paths.every((p) => p == null) ? null : paths,
@@ -132,27 +204,34 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _filteredItems;
     final theme = Theme.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: DropdownButtonHideUnderline(
-          child: DropdownButton<String>(
-            value: _selectedAlbum,
-            items: _albums
-                .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                .toList(),
-            onChanged: (val) {
-              if (val != null) setState(() => _selectedAlbum = val);
-            },
-          ),
-        ),
+        title: _albums.isNotEmpty && _selectedAlbum != null
+            ? DropdownButtonHideUnderline(
+                child: DropdownButton<AssetPathEntity>(
+                  value: _selectedAlbum,
+                  items: _albums
+                      .map((a) => DropdownMenuItem(
+                            value: a,
+                            child: Text(a.name),
+                          ))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedAlbum = val);
+                      _loadAlbumAssets(val);
+                    }
+                  },
+                ),
+              )
+            : const Text('Select Photos'),
         actions: [
           TextButton.icon(
-            onPressed: _pickFromDeviceGallery,
+            onPressed: _pickViaSystemPicker,
             icon: const Icon(Icons.photo_library_outlined, size: 18),
-            label: const Text('Device'),
+            label: const Text('System'),
           ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -180,105 +259,100 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
       body: Column(
         children: [
           Expanded(
-            child: GridView.builder(
-              padding: const EdgeInsets.all(8),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                crossAxisSpacing: 6,
-                mainAxisSpacing: 6,
-              ),
-              itemCount: items.length,
-              itemBuilder: (context, index) {
-                final item = items[index];
-                final selectedIdx =
-                    _selected.indexWhere((s) => s.id == item.id);
-                final isSelected = selectedIdx != -1;
-
-                return GestureDetector(
-                  onTap: () => _toggleItem(item),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: item.filePath != null &&
-                                File(item.filePath!).existsSync()
-                            ? Image.file(
-                                File(item.filePath!),
-                                fit: BoxFit.cover,
-                                cacheWidth: 320,
-                              )
-                            : Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      item.color,
-                                      item.color.withValues(alpha: 0.65),
-                                    ],
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const Icon(Icons.photo_rounded,
-                                          color: Colors.white70, size: 28),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        item.label,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _permissionDenied
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.photo_library_outlined,
+                                  size: 56),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'Gallery access is needed to preview your photos.',
+                                textAlign: TextAlign.center,
                               ),
-                      ),
-                      if (isSelected)
-                        Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: AppColors.electricBlue,
-                              width: 3,
-                            ),
-                            color: AppColors.electricBlue.withValues(alpha: 0.18),
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                onPressed: () => PhotoManager.openSetting(),
+                                child: const Text('Open App Settings'),
+                              ),
+                              TextButton(
+                                onPressed: _pickViaSystemPicker,
+                                child: const Text('Use System Photo Picker'),
+                              ),
+                            ],
                           ),
                         ),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: CircleAvatar(
-                          radius: 12,
-                          backgroundColor: isSelected
-                              ? AppColors.electricBlue
-                              : Colors.black45,
-                          child: isSelected
-                              ? Text(
-                                  '${selectedIdx + 1}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.circle_outlined,
-                                  color: Colors.white,
-                                  size: 16,
-                                ),
+                      )
+                    : GridView.builder(
+                        padding: const EdgeInsets.all(6),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          crossAxisSpacing: 4,
+                          mainAxisSpacing: 4,
                         ),
+                        itemCount: _items.length,
+                        itemBuilder: (context, index) {
+                          final item = _items[index];
+                          final selectedIdx =
+                              _selected.indexWhere((s) => s.id == item.id);
+                          final isSelected = selectedIdx != -1;
+
+                          return GestureDetector(
+                            onTap: () => _toggleItem(item),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: _buildItemThumbnail(item),
+                                ),
+                                if (isSelected)
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: AppColors.electricBlue,
+                                        width: 3,
+                                      ),
+                                      color: AppColors.electricBlue
+                                          .withValues(alpha: 0.2),
+                                    ),
+                                  ),
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: isSelected
+                                        ? AppColors.electricBlue
+                                        : Colors.black54,
+                                    child: isSelected
+                                        ? Text(
+                                            '${selectedIdx + 1}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.circle_outlined,
+                                            color: Colors.white,
+                                            size: 16,
+                                          ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
-                    ],
-                  ),
-                );
-              },
-            ),
           ),
 
           // Bottom Selected-Photos Tray
@@ -303,9 +377,10 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
                     children: [
                       Text(
                         _selected.isEmpty
-                            ? 'Select 1 to 50 photos to start'
+                            ? 'Select 1 to 200 photos to start'
                             : 'Selected ${_selected.length} photos (drag to reorder)',
-                        style: theme.textTheme.bodyMedium?.copyWith(fontSize: 12),
+                        style:
+                            theme.textTheme.bodyMedium?.copyWith(fontSize: 12),
                       ),
                       const Spacer(),
                       if (_selected.isNotEmpty)
@@ -337,19 +412,10 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
                               children: [
                                 ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: Container(
+                                  child: SizedBox(
                                     width: 56,
                                     height: 56,
-                                    color: item.color,
-                                    child: Center(
-                                      child: Text(
-                                        '${idx + 1}',
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
+                                    child: _buildItemThumbnail(item),
                                   ),
                                 ),
                                 Positioned(
@@ -387,7 +453,7 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
                       ),
                       child: Text(
                         _selected.isEmpty
-                            ? 'Select Photos'
+                            ? 'Select Photos (Up to 200)'
                             : 'Next → (${_selected.length} Photos)',
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
@@ -401,6 +467,49 @@ class _MultiPhotoPickerScreenState extends State<MultiPhotoPickerScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildItemThumbnail(_PickerItem item) {
+    if (item.filePath != null && File(item.filePath!).existsSync()) {
+      return Image.file(
+        File(item.filePath!),
+        fit: BoxFit.cover,
+        cacheWidth: 280,
+      );
+    }
+    if (item.asset != null) {
+      final cached = _thumbCache[item.id];
+      if (cached != null) {
+        return Image.memory(cached, fit: BoxFit.cover);
+      }
+      return FutureBuilder<Uint8List?>(
+        future: _getThumb(item),
+        builder: (context, snap) {
+          if (snap.hasData && snap.data != null) {
+            return Image.memory(snap.data!, fit: BoxFit.cover);
+          }
+          return Container(
+            color: AppColors.darkSurfaceVariant,
+            child: const Center(
+              child: Icon(Icons.image_outlined, color: Colors.white38),
+            ),
+          );
+        },
+      );
+    }
+    return Container(
+      color: item.color,
+      child: Center(
+        child: Text(
+          item.label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 10,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
       ),
     );
   }

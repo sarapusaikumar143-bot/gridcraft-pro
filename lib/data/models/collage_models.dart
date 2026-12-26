@@ -6,7 +6,10 @@ enum LayoutCategory {
   masonry('Masonry'),
   geometric('Geometric'),
   mosaic('Mosaic'),
-  artistic('Artistic');
+  artistic('Shapes'),
+  magazine('Magazine'),
+  film('Film & Polaroid'),
+  diagonal('Diagonal');
 
   final String label;
   const LayoutCategory(this.label);
@@ -14,10 +17,14 @@ enum LayoutCategory {
 
 enum CellShape {
   rectangle,
+  roundedRect,
+  circle,
   heart,
   star,
-  circle,
   hexagon,
+  diamond,
+  arch,
+  octagon,
 }
 
 class CollageCellRect {
@@ -58,7 +65,6 @@ class CollageLayoutDefinition {
   final LayoutCategory category;
   final int photoCount;
   final List<CollageCellRect> cells;
-  final bool isPro;
 
   const CollageLayoutDefinition({
     required this.id,
@@ -66,7 +72,6 @@ class CollageLayoutDefinition {
     required this.category,
     required this.photoCount,
     required this.cells,
-    this.isPro = false,
   });
 }
 
@@ -183,7 +188,7 @@ class TextOverlayItem {
   final bool hasShadow;
   final bool hasStroke;
   final bool isCurved;
-  final Offset position; // normalized 0..1
+  final Offset position;
   final double fontSize;
 
   const TextOverlayItem({

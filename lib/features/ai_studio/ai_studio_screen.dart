@@ -1,9 +1,9 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/pro_badge.dart';
-import '../../state/app_state.dart';
+import '../../data/services/export_service.dart';
 import '../export/export_share_screen.dart';
 
 class AiStudioScreen extends StatefulWidget {
@@ -18,8 +18,10 @@ class AiStudioScreen extends StatefulWidget {
 class _AiStudioScreenState extends State<AiStudioScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final GlobalKey _aiCanvasKey = GlobalKey();
   double _compareSplit = 0.5;
   int _selectedAiIndex = 0;
+  String? _portraitPath;
 
   // Meme state
   String _topText = 'WHEN YOUR COLLAGE';
@@ -27,15 +29,15 @@ class _AiStudioScreenState extends State<AiStudioScreen>
   int _selectedMemeTemplate = 0;
 
   static const _featuredStyles = [
-    ('Comic Hero', Color(0xFFEF4444), Icons.bolt_rounded, false),
-    ('Dreamy Elf', Color(0xFF10B981), Icons.auto_awesome_rounded, true),
-    ('Retro Pixel', Color(0xFF3B82F6), Icons.grid_on_rounded, false),
-    ('3D Avatar', Color(0xFF8B5CF6), Icons.view_in_ar_rounded, true),
-    ('Anime', Color(0xFFEC4899), Icons.face_retouching_natural_rounded, true),
-    ('Pencil Sketch', Color(0xFF64748B), Icons.draw_rounded, false),
+    ('Comic Hero', Color(0xFFEF4444), Icons.bolt_rounded),
+    ('Dreamy Elf', Color(0xFF10B981), Icons.auto_awesome_rounded),
+    ('Retro Pixel', Color(0xFF3B82F6), Icons.grid_on_rounded),
+    ('3D Avatar', Color(0xFF8B5CF6), Icons.view_in_ar_rounded),
+    ('Anime', Color(0xFFEC4899), Icons.face_retouching_natural_rounded),
+    ('Pencil Sketch', Color(0xFF64748B), Icons.draw_rounded),
   ];
 
-  late final List<(String, Color, IconData, bool)> _all72Styles;
+  late final List<(String, Color, IconData)> _all72Styles;
 
   static const _memeTemplates = [
     ('Drake Hotline', Color(0xFFF59E0B)),
@@ -56,9 +58,20 @@ class _AiStudioScreenState extends State<AiStudioScreen>
           'AI Style #$i',
           _featuredStyles[i % _featuredStyles.length].$2,
           _featuredStyles[i % _featuredStyles.length].$3,
-          i > 15,
         ),
     ];
+  }
+
+  Future<void> _pickPortrait() async {
+    try {
+      final img = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 95,
+      );
+      if (img != null && mounted) {
+        setState(() => _portraitPath = img.path);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -72,10 +85,17 @@ class _AiStudioScreenState extends State<AiStudioScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI Studio & Meme'),
+        actions: [
+          IconButton(
+            tooltip: 'Pick Portrait',
+            onPressed: _pickPortrait,
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           tabs: const [
-            Tab(text: 'AI Filters (70+)'),
+            Tab(text: 'AI Filters (72 Free)'),
             Tab(text: 'Meme Generator'),
           ],
         ),
@@ -92,7 +112,8 @@ class _AiStudioScreenState extends State<AiStudioScreen>
 
   Widget _buildAiFiltersTab(BuildContext context) {
     final activeStyle = _all72Styles[_selectedAiIndex];
-    final isPro = context.watch<AppState>().isPro;
+    final hasFile =
+        _portraitPath != null && File(_portraitPath!).existsSync();
 
     return Column(
       children: [
@@ -103,94 +124,113 @@ class _AiStudioScreenState extends State<AiStudioScreen>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final w = constraints.maxWidth;
-                return ClipRRect(
-                  borderRadius: BorderRadius.circular(22),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // After (AI Styled)
-                      Container(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              activeStyle.$2,
-                              AppColors.proPurple,
-                            ],
-                          ),
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(activeStyle.$3,
-                                size: 96, color: Colors.white),
-                            const SizedBox(height: 8),
-                            Text(
-                              'AFTER: ${activeStyle.$1}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      // Before (Original Portrait) clipped by _compareSplit
-                      ClipRect(
-                        clipper: _WidthClipper(_compareSplit),
-                        child: Container(
-                          color: const Color(0xFF1E293B),
-                          child: const Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.person_rounded,
-                                  size: 96, color: Colors.white70),
-                              SizedBox(height: 8),
-                              Text(
-                                'BEFORE: Original',
-                                style: TextStyle(
-                                  color: Colors.white70,
-                                  fontWeight: FontWeight.w700,
+                return RepaintBoundary(
+                  key: _aiCanvasKey,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(22),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        // After (AI Styled)
+                        hasFile
+                            ? ColorFiltered(
+                                colorFilter: ColorFilter.mode(
+                                  activeStyle.$2.withValues(alpha: 0.42),
+                                  BlendMode.color,
+                                ),
+                                child: Image.file(
+                                  File(_portraitPath!),
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            : Container(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      activeStyle.$2,
+                                      AppColors.proPurple,
+                                    ],
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(activeStyle.$3,
+                                        size: 96, color: Colors.white),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'AFTER: ${activeStyle.$1}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
 
-                      // Draggable Divider
-                      Positioned(
-                        left: (w * _compareSplit - 18).clamp(0.0, w - 36),
-                        top: 0,
-                        bottom: 0,
-                        child: GestureDetector(
-                          onHorizontalDragUpdate: (d) {
-                            setState(() {
-                              _compareSplit =
-                                  (_compareSplit + d.delta.dx / w)
-                                      .clamp(0.05, 0.95);
-                            });
-                          },
-                          child: SizedBox(
-                            width: 36,
-                            child: Center(
-                              child: Container(
-                                width: 3,
-                                color: Colors.white,
-                                child: Center(
-                                  child: Container(
-                                    width: 28,
-                                    height: 28,
-                                    decoration: const BoxDecoration(
-                                      color: Colors.white,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Icon(
-                                      Icons.compare_arrows_rounded,
-                                      size: 16,
-                                      color: Colors.black87,
+                        // Before (Original Portrait) clipped by _compareSplit
+                        ClipRect(
+                          clipper: _WidthClipper(_compareSplit),
+                          child: hasFile
+                              ? Image.file(
+                                  File(_portraitPath!),
+                                  fit: BoxFit.cover,
+                                )
+                              : Container(
+                                  color: const Color(0xFF1E293B),
+                                  child: const Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(Icons.person_rounded,
+                                          size: 96, color: Colors.white70),
+                                      SizedBox(height: 8),
+                                      Text(
+                                        'BEFORE: Original',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                        ),
+
+                        // Draggable Divider
+                        Positioned(
+                          left: (w * _compareSplit - 18).clamp(0.0, w - 36),
+                          top: 0,
+                          bottom: 0,
+                          child: GestureDetector(
+                            onHorizontalDragUpdate: (d) {
+                              setState(() {
+                                _compareSplit =
+                                    (_compareSplit + d.delta.dx / w)
+                                        .clamp(0.05, 0.95);
+                              });
+                            },
+                            child: SizedBox(
+                              width: 36,
+                              child: Center(
+                                child: Container(
+                                  width: 3,
+                                  color: Colors.white,
+                                  child: Center(
+                                    child: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.white,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(
+                                        Icons.compare_arrows_rounded,
+                                        size: 16,
+                                        color: Colors.black87,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -198,8 +238,8 @@ class _AiStudioScreenState extends State<AiStudioScreen>
                             ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 );
               },
@@ -207,7 +247,7 @@ class _AiStudioScreenState extends State<AiStudioScreen>
           ),
         ),
 
-        // 72 AI Styles Horizontal Selector
+        // 72 Unlocked AI Styles Horizontal Selector
         SizedBox(
           height: 112,
           child: ListView.builder(
@@ -215,16 +255,10 @@ class _AiStudioScreenState extends State<AiStudioScreen>
             padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: _all72Styles.length,
             itemBuilder: (context, idx) {
-              final (name, color, icon, requiresPro) = _all72Styles[idx];
+              final (name, color, icon) = _all72Styles[idx];
               final selected = idx == _selectedAiIndex;
               return GestureDetector(
-                onTap: () {
-                  if (requiresPro && !isPro) {
-                    showProPaywallSheet(context);
-                    return;
-                  }
-                  setState(() => _selectedAiIndex = idx);
-                },
+                onTap: () => setState(() => _selectedAiIndex = idx),
                 child: Container(
                   width: 82,
                   margin: const EdgeInsets.only(right: 10, bottom: 12),
@@ -238,32 +272,20 @@ class _AiStudioScreenState extends State<AiStudioScreen>
                       width: 2,
                     ),
                   ),
-                  child: Stack(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Center(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(icon, color: color, size: 28),
-                            const SizedBox(height: 6),
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
+                      Icon(icon, color: color, size: 28),
+                      const SizedBox(height: 6),
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                      if (requiresPro && !isPro)
-                        const Positioned(
-                          top: 0,
-                          right: 0,
-                          child: ProCrownBadge(mini: true),
-                        ),
                     ],
                   ),
                 ),
@@ -276,13 +298,16 @@ class _AiStudioScreenState extends State<AiStudioScreen>
           child: SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: () {
+              onPressed: () async {
+                final png = await ExportService.captureBoundary(_aiCanvasKey);
+                if (!context.mounted) return;
                 Navigator.push(
                   context,
                   MaterialPageRoute(
                     builder: (_) => ExportShareScreen(
                       title: 'AI Filter — ${activeStyle.$1}',
                       photoCount: 1,
+                      capturedPngBytes: png,
                     ),
                   ),
                 );
@@ -387,12 +412,14 @@ class _AiStudioScreenState extends State<AiStudioScreen>
         ),
         const SizedBox(height: 14),
         FilledButton.icon(
-          onPressed: () {
-            SharePlus.instance.share(
-              ShareParams(
-                text: '$_topText / $_bottomText — Made with GridCraft Pro',
-              ),
-            );
+          onPressed: () async {
+            try {
+              await SharePlus.instance.share(
+                ShareParams(
+                  text: '$_topText / $_bottomText — Made with GridCraft Pro',
+                ),
+              );
+            } catch (_) {}
           },
           icon: const Icon(Icons.share_rounded),
           label: const Text('One-Tap Share to WhatsApp / Instagram'),

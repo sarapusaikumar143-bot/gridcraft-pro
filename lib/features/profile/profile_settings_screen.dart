@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
-import '../../core/widgets/pro_badge.dart';
 import '../../state/app_state.dart';
 import '../drafts/drafts_screen.dart';
 
@@ -16,150 +15,204 @@ class ProfileSettingsScreen extends StatelessWidget {
     final appState = context.watch<AppState>();
     final theme = Theme.of(context);
 
-    final currentResLabel = AppConstants.resolutions
-        .firstWhere(
-          (r) => r.id == appState.resolutionId,
-          orElse: () => AppConstants.resolutions[1],
-        )
-        .label;
+    final currentResLabel = appState.resolutionId == 'custom'
+        ? 'Custom (${appState.customWidth}×${appState.customHeight}px)'
+        : AppConstants.resolutions
+            .firstWhere(
+              (r) => r.id == appState.resolutionId,
+              orElse: () => AppConstants.resolutions[1],
+            )
+            .label;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & Settings')),
+      appBar: AppBar(
+        title: const Text('Studio Profile'),
+        actions: [
+          IconButton(
+            tooltip: 'Edit Profile',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editProfileDialog(context, appState),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
         children: [
-          // User Profile Header
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 28,
-                        backgroundColor: AppColors.electricBlue,
+          // Premium Detailed Profile Header Card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              gradient: AppColors.heroBannerGradient,
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.electricBlue.withValues(alpha: 0.25),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: AppColors.logoGradient,
+                      ),
+                      child: CircleAvatar(
+                        radius: 32,
+                        backgroundColor: AppColors.darkCard,
                         child: Text(
-                          appState.userName.substring(0, 1),
+                          appState.userName.isNotEmpty
+                              ? appState.userName.substring(0, 1).toUpperCase()
+                              : 'G',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 22,
+                            fontSize: 26,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(appState.userName,
-                                style: theme.textTheme.titleLarge),
-                            const SizedBox(height: 2),
-                            Text(
-                              appState.isSignedIn
-                                  ? 'Synced with Google Account'
-                                  : 'Guest Mode • Tap to sync',
-                              style: theme.textTheme.bodyMedium
-                                  ?.copyWith(fontSize: 12.5),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            appState.userName,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
                             ),
-                          ],
-                        ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            appState.userBio,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.8),
+                              fontSize: 12.5,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              appState.isSignedIn
+                                  ? 'Google Account Synced'
+                                  : 'Local Studio Mode',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      OutlinedButton(
-                        onPressed: appState.toggleGoogleSignIn,
-                        child: Text(
-                          appState.isSignedIn ? 'Sign Out' : 'Google Sign-In',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  // Quick Stats
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _StatPill(
-                        label: 'Saved',
-                        value: '${appState.savedCreationsCount}',
-                      ),
-                      _StatPill(
-                        label: 'Drafts',
-                        value: '${appState.drafts.length}',
-                      ),
-                      _StatPill(
-                        label: 'Fonts',
-                        value: '${appState.importedFonts.length}',
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Pro Membership Card
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              gradient: AppColors.heroBannerGradient,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const ProCrownBadge(),
-                      const SizedBox(height: 8),
-                      Text(
-                        appState.isPro
-                            ? 'GridCraft Pro Active'
-                            : 'Upgrade to Pro (50% OFF)',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      TextButton(
-                        onPressed: appState.restorePurchases,
-                        style: TextButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(0, 28),
-                          foregroundColor: Colors.white70,
-                        ),
-                        child: const Text('Restore Purchases'),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                FilledButton(
-                  onPressed: () => showProPaywallSheet(context),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: AppColors.proPurple,
-                  ),
-                  child: Text(appState.isPro ? 'Manage' : 'Upgrade'),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () => _editProfileDialog(context, appState),
+                        icon: const Icon(Icons.edit_rounded, size: 16),
+                        label: const Text('Edit Profile'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: appState.toggleGoogleSignIn,
+                        icon: const Icon(Icons.sync_rounded, size: 16),
+                        label: Text(
+                          appState.isSignedIn ? 'Signed In' : 'Sync Account',
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: AppColors.electricBlue,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 16),
+
+          // Creative Studio Analytics Grid (4 Detailed Cards)
+          Text('Creative Analytics', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 10),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 1.9,
+            children: [
+              _AnalyticsTile(
+                icon: Icons.collections_rounded,
+                color: AppColors.electricBlue,
+                label: 'Saved Creations',
+                value: '${appState.savedCreationsCount}',
+              ),
+              _AnalyticsTile(
+                icon: Icons.auto_fix_high_rounded,
+                color: AppColors.warmAmber,
+                label: 'Edited Photos',
+                value: '${appState.editedPhotosCount}',
+              ),
+              _AnalyticsTile(
+                icon: Icons.folder_copy_rounded,
+                color: AppColors.emerald,
+                label: 'Active Drafts',
+                value: '${appState.drafts.length}',
+              ),
+              _AnalyticsTile(
+                icon: Icons.font_download_rounded,
+                color: AppColors.proPurple,
+                label: 'Custom Fonts',
+                value: '${appState.importedFonts.length}',
+              ),
+            ],
+          ),
           const SizedBox(height: 20),
 
-          // General Settings
-          Text('General Settings', style: theme.textTheme.titleMedium),
+          // Export & Quality Defaults
+          Text('Export & Quality Defaults', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Card(
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.hd_outlined),
-                  title: const Text('Resolution'),
+                  leading: const Icon(Icons.image_outlined),
+                  title: const Text('Default Format'),
+                  subtitle: Text('${appState.exportFormat} (High Quality)'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _pickFormat(context, appState),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.aspect_ratio_rounded),
+                  title: const Text('Default Size & Resolution'),
                   subtitle: Text(currentResLabel),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _pickResolution(context, appState),
@@ -167,18 +220,22 @@ class ProfileSettingsScreen extends StatelessWidget {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.high_quality_outlined),
-                  title: const Text('Quality'),
-                  subtitle: Text(
-                    appState.highQuality
-                        ? 'High — Best Detail'
-                        : 'Normal — Faster Save',
-                  ),
-                  trailing: Switch(
-                    value: appState.highQuality,
-                    onChanged: appState.setHighQuality,
-                  ),
+                  title: const Text('Default Quality'),
+                  subtitle: Text('${appState.qualityPercent}%'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _pickQuality(context, appState),
                 ),
-                const Divider(height: 1),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // General Studio Settings
+          Text('General Settings', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
                 ListTile(
                   leading: const Icon(Icons.language_rounded),
                   title: const Text('Language'),
@@ -197,7 +254,7 @@ class ProfileSettingsScreen extends StatelessWidget {
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.folder_copy_outlined),
-                  title: const Text('Drafts'),
+                  title: const Text('Manage Drafts'),
                   subtitle: Text('${appState.drafts.length} saved projects'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () {
@@ -229,29 +286,13 @@ class ProfileSettingsScreen extends StatelessWidget {
                   subtitle: Text(appState.savePath),
                   onTap: () => _editSavePath(context, appState),
                 ),
-                const Divider(height: 1),
-                SwitchListTile(
-                  secondary: const Icon(Icons.block_rounded),
-                  title: const Text('Remove Ads'),
-                  subtitle: Text(
-                    appState.isPro ? 'Included in Pro' : 'Requires Pro Upgrade',
-                  ),
-                  value: appState.adsRemoved,
-                  onChanged: (v) {
-                    if (!appState.isPro) {
-                      showProPaywallSheet(context);
-                    } else {
-                      appState.toggleRemoveAds(v);
-                    }
-                  },
-                ),
               ],
             ),
           ),
           const SizedBox(height: 20),
 
           // Support & Feedback
-          Text('Support & Feedback', style: theme.textTheme.titleMedium),
+          Text('Support & Info', style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Card(
             child: Column(
@@ -262,26 +303,17 @@ class ProfileSettingsScreen extends StatelessWidget {
                   onTap: () => _showInfoDialog(
                     context,
                     'Help Center',
-                    '1. Combine up to 50 photos from the Collage picker.\n'
-                    '2. Long-press and drag any cell to swap photos.\n'
-                    '3. Import custom .ttf/.otf fonts inside Photo Editor PRO.',
+                    '1. Combine up to 200 photos from the Collage picker.\n'
+                    '2. Choose from 58+ layout styles & shapes.\n'
+                    '3. Export in JPG, PNG, or WEBP with custom dimensions and quality.',
                   ),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.bug_report_outlined),
-                  title: const Text('Report Bugs & Win Pro'),
-                  subtitle: const Text('Attach a screenshot & earn Pro rewards'),
+                  title: const Text('Send Feedback / Report Bug'),
+                  subtitle: const Text('Attach a screenshot to help us improve'),
                   onTap: () => _showBugReportSheet(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.star_outline_rounded),
-                  title: const Text('Rate Us'),
-                  onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                        content: Text('Thank you for rating GridCraft Pro!')),
-                  ),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -290,7 +322,7 @@ class ProfileSettingsScreen extends StatelessWidget {
                   onTap: () => SharePlus.instance.share(
                     ShareParams(
                       text:
-                          'Try GridCraft Pro — 1000+ Collages & 70+ AI Filters!',
+                          'Try GridCraft Pro — 200-Photo Collages, 50+ Layout Styles & 72 AI Filters!',
                     ),
                   ),
                 ),
@@ -302,16 +334,6 @@ class ProfileSettingsScreen extends StatelessWidget {
                     context,
                     'Privacy Policy',
                     'All photo editing and collage rendering happens locally on your device. Gallery permissions are used strictly to read and save your creations.',
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.description_outlined),
-                  title: const Text('Terms of Service'),
-                  onTap: () => _showInfoDialog(
-                    context,
-                    'Terms of Service',
-                    'GridCraft Pro is licensed for personal and creative use. Pro subscriptions can be managed anytime via Google Play.',
                   ),
                 ),
                 const Divider(height: 1),
@@ -339,6 +361,101 @@ class ProfileSettingsScreen extends StatelessWidget {
     }
   }
 
+  void _editProfileDialog(BuildContext context, AppState appState) {
+    final nameCtrl = TextEditingController(text: appState.userName);
+    final bioCtrl = TextEditingController(text: appState.userBio);
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit Studio Profile'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Display Name',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: bioCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Bio / Tagline',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (nameCtrl.text.trim().isNotEmpty) {
+                appState.updateProfile(
+                  name: nameCtrl.text.trim(),
+                  bio: bioCtrl.text.trim(),
+                );
+              }
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _pickFormat(BuildContext context, AppState appState) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: AppConstants.exportFormats.map((fmt) {
+            return ListTile(
+              title: Text(fmt),
+              trailing: appState.exportFormat == fmt
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                appState.setExportFormat(fmt);
+                Navigator.pop(ctx);
+              },
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  void _pickQuality(BuildContext context, AppState appState) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: AppConstants.qualityOptions.map((q) {
+            return ListTile(
+              title: Text(q.label),
+              trailing: appState.qualityPercent == q.percent
+                  ? const Icon(Icons.check_rounded)
+                  : null,
+              onTap: () {
+                appState.setQualityPercent(q.percent);
+                Navigator.pop(ctx);
+              },
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
   void _pickResolution(BuildContext context, AppState appState) {
     showModalBottomSheet<void>(
       context: context,
@@ -348,15 +465,13 @@ class ProfileSettingsScreen extends StatelessWidget {
           children: AppConstants.resolutions.map((r) {
             return ListTile(
               title: Text(r.label),
-              trailing: r.isPro && !appState.isPro
-                  ? const ProCrownBadge(mini: true)
-                  : (appState.resolutionId == r.id
-                      ? const Icon(Icons.check_rounded)
-                      : null),
+              trailing: appState.resolutionId == r.id
+                  ? const Icon(Icons.check_rounded)
+                  : null,
               onTap: () {
                 Navigator.pop(ctx);
-                if (r.isPro && !appState.isPro) {
-                  showProPaywallSheet(context);
+                if (r.id == 'custom') {
+                  _editCustomSizeDialog(context, appState);
                 } else {
                   appState.setResolution(r.id);
                 }
@@ -364,6 +479,60 @@ class ProfileSettingsScreen extends StatelessWidget {
             );
           }).toList(),
         ),
+      ),
+    );
+  }
+
+  void _editCustomSizeDialog(BuildContext context, AppState appState) {
+    final wCtrl = TextEditingController(text: '${appState.customWidth}');
+    final hCtrl = TextEditingController(text: '${appState.customHeight}');
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Default Custom Size (px)'),
+        content: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: wCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Width',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8),
+              child: Text('×'),
+            ),
+            Expanded(
+              child: TextField(
+                controller: hCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Height',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final w = int.tryParse(wCtrl.text) ?? appState.customWidth;
+              final h = int.tryParse(hCtrl.text) ?? appState.customHeight;
+              appState.setCustomSize(w, h);
+              Navigator.pop(ctx);
+            },
+            child: const Text('Save'),
+          ),
+        ],
       ),
     );
   }
@@ -478,7 +647,7 @@ class ProfileSettingsScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Report Bugs & Win Pro',
+                'Send Feedback / Report Bug',
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 10),
@@ -500,7 +669,8 @@ class ProfileSettingsScreen extends StatelessWidget {
                       setSheetState(() => attachedName = img.name);
                     }
                   } catch (_) {
-                    setSheetState(() => attachedName = 'screenshot_attached.png');
+                    setSheetState(
+                        () => attachedName = 'screenshot_attached.png');
                   }
                 },
                 icon: const Icon(Icons.attach_file_rounded),
@@ -512,11 +682,11 @@ class ProfileSettingsScreen extends StatelessWidget {
                   Navigator.pop(ctx);
                   ScaffoldMessenger.of(context).showSnackBar(
                     const SnackBar(
-                      content: Text('Bug report submitted! Thank you.'),
+                      content: Text('Feedback submitted! Thank you.'),
                     ),
                   );
                 },
-                child: const Text('Submit Report'),
+                child: const Text('Submit'),
               ),
             ],
           ),
@@ -526,28 +696,68 @@ class ProfileSettingsScreen extends StatelessWidget {
   }
 }
 
-class _StatPill extends StatelessWidget {
+class _AnalyticsTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
   final String label;
   final String value;
 
-  const _StatPill({required this.label, required this.value});
+  const _AnalyticsTile({
+    required this.icon,
+    required this.color,
+    required this.label,
+    required this.value,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: Theme.of(context)
-              .textTheme
-              .titleLarge
-              ?.copyWith(color: AppColors.electricBlue),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: isDark ? AppColors.darkCard : AppColors.lightCard,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
         ),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontSize: 12),
-        ),
-      ],
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: color, size: 20),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontSize: 18),
+                ),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
