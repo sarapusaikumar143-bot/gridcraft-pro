@@ -22,6 +22,13 @@ class GeminiInsightResult {
 class AiEngineService {
   AiEngineService._();
 
+  static const List<String> _geminiModels = [
+    'gemini-3.5-flash-lite',
+    'gemini-2.5-flash-lite',
+    'gemini-2.5-flash',
+    'gemini-flash-latest',
+  ];
+
   /// Real-time on-device AI pixel processing running in a background Dart Isolate
   /// so UI stays 60fps while applying real filters & AI enhancements.
   static Future<Uint8List> applyAiStyleToBytes({
@@ -38,41 +45,74 @@ class AiEngineService {
     });
   }
 
-  /// Tests whether the user's Google Gemini API key is valid and reachable.
-  static Future<(bool, String)> testGoogleApiKey(String apiKey) async {
+  static Future<(bool, String, Map<String, dynamic>?)> _callGeminiWithFallback({
+    required String apiKey,
+    required Map<String, dynamic> payload,
+  }) async {
     final trimmed = apiKey.trim();
     if (trimmed.isEmpty) {
-      return (false, 'Please enter your Google Gemini API key first.');
+      return (false, 'Please enter your Google Gemini API key first.', null);
     }
-    try {
-      final uri = Uri.parse(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$trimmed',
-      );
-      final resp = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'contents': [
-                {
-                  'parts': [
-                    {'text': 'Reply with OK'}
-                  ]
-                }
-              ],
-            }),
-          )
-          .timeout(const Duration(seconds: 12));
 
-      if (resp.statusCode == 200) {
-        return (true, 'Google Gemini AI connected successfully!');
+    String lastError = 'Unknown error';
+    for (final model in _geminiModels) {
+      try {
+        final uri = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=$trimmed',
+        );
+        final resp = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 18));
+
+        if (resp.statusCode == 200) {
+          final jsonResp = jsonDecode(resp.body) as Map<String, dynamic>;
+          return (true, model, jsonResp);
+        }
+
+        final body = jsonDecode(resp.body);
+        final msg = (body['error']?['message'] as String?) ??
+            'HTTP ${resp.statusCode}';
+        lastError = msg;
+
+        // If the key itself is invalid, stop retrying other models immediately
+        final lower = msg.toLowerCase();
+        if (resp.statusCode == 401 ||
+            resp.statusCode == 403 ||
+            lower.contains('api key not valid') ||
+            lower.contains('invalid api key')) {
+          return (false, 'Invalid API Key: $msg', null);
+        }
+        // Otherwise (e.g. model deprecated for new users or 404), try next fallback model
+      } catch (e) {
+        lastError = 'Network error: $e';
       }
-      final body = jsonDecode(resp.body);
-      final msg = body['error']?['message'] ?? 'HTTP ${resp.statusCode}';
-      return (false, 'API check failed: $msg');
-    } catch (e) {
-      return (false, 'Network error: $e');
     }
+
+    return (false, lastError, null);
+  }
+
+  /// Tests whether the user's Google Gemini API key is valid and reachable.
+  static Future<(bool, String)> testGoogleApiKey(String apiKey) async {
+    final (ok, info, _) = await _callGeminiWithFallback(
+      apiKey: apiKey,
+      payload: {
+        'contents': [
+          {
+            'parts': [
+              {'text': 'Reply with OK'}
+            ]
+          }
+        ],
+      },
+    );
+    if (ok) {
+      return (true, 'Connected successfully using $info!');
+    }
+    return (false, 'API check failed: $info');
   }
 
   /// Calls Google Gemini Vision / Text API in real time to analyze a photo
@@ -82,11 +122,6 @@ class AiEngineService {
     Uint8List? imageBytes,
     String userPrompt = '',
   }) async {
-    final trimmed = apiKey.trim();
-    if (trimmed.isEmpty) {
-      throw Exception('Google API Key not configured.');
-    }
-
     final parts = <Map<String, dynamic>>[
       {
         'text': 'You are an expert photo editor & social media creative AI. '
@@ -101,7 +136,6 @@ class AiEngineService {
     ];
 
     if (imageBytes != null) {
-      // Resize thumbnail for fast Gemini Vision upload
       final thumb = await compute(_resizeForVision, imageBytes);
       parts.add({
         'inlineData': {
@@ -111,38 +145,37 @@ class AiEngineService {
       });
     }
 
-    final uri = Uri.parse(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$trimmed',
+    final (ok, info, jsonResp) = await _callGeminiWithFallback(
+      apiKey: apiKey,
+      payload: {
+        'contents': [
+          {'parts': parts}
+        ],
+        'generationConfig': {
+          'responseMimeType': 'application/json',
+        },
+      },
     );
-    final resp = await http
-        .post(
-          uri,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [
-              {'parts': parts}
-            ],
-            'generationConfig': {
-              'responseMimeType': 'application/json',
-            },
-          }),
-        )
-        .timeout(const Duration(seconds: 20));
 
-    if (resp.statusCode != 200) {
-      final err = jsonDecode(resp.body);
-      throw Exception(err['error']?['message'] ?? 'Gemini HTTP ${resp.statusCode}');
+    if (!ok || jsonResp == null) {
+      throw Exception(info);
     }
 
-    final jsonResp = jsonDecode(resp.body) as Map<String, dynamic>;
     final rawText = jsonResp['candidates']?[0]?['content']?['parts']?[0]?['text']
             as String? ??
         '{}';
-    final parsed = jsonDecode(rawText) as Map<String, dynamic>;
+    // Strip optional markdown code fences if a model includes them
+    final cleaned = rawText
+        .replaceAll(RegExp(r'^```json\s*'), '')
+        .replaceAll(RegExp(r'```$'), '')
+        .trim();
+    final parsed = jsonDecode(cleaned) as Map<String, dynamic>;
 
     return GeminiInsightResult(
-      summary: parsed['summary'] as String? ?? 'Vibrant portrait ready for enhancement.',
-      caption: parsed['caption'] as String? ?? 'Crafted in GridCraft Pro ✨ #GridCraftPro #AIStudio',
+      summary: parsed['summary'] as String? ??
+          'Vibrant portrait ready for enhancement.',
+      caption: parsed['caption'] as String? ??
+          'Crafted in GridCraft Pro ✨ #GridCraftPro #AIStudio',
       memeTop: parsed['memeTop'] as String? ?? 'WHEN THE LIGHTING',
       memeBottom: parsed['memeBottom'] as String? ?? 'HITS JUST RIGHT',
       recommendedStyle: parsed['recommendedStyle'] as String? ?? '3D Avatar',
@@ -166,7 +199,6 @@ Uint8List _processAiPixels(Map<String, dynamic> args) {
   final decoded = img.decodeImage(raw);
   if (decoded == null) return raw;
 
-  // Keep interactive preview fast by processing at max 900px edge
   var working = decoded.width > 900 || decoded.height > 900
       ? img.copyResize(
           decoded,
@@ -194,7 +226,8 @@ Uint8List _processAiPixels(Map<String, dynamic> args) {
   } else if (styleName.contains('pixel')) {
     working = img.pixelate(working, size: 12);
   } else if (styleName.contains('anime')) {
-    working = img.adjustColor(working, saturation: 1.4, contrast: 1.14, brightness: 1.05);
+    working = img.adjustColor(working,
+        saturation: 1.4, contrast: 1.14, brightness: 1.05);
     working = img.quantize(working, numberOfColors: 24);
   } else if (styleName.contains('elf') || styleName.contains('dreamy')) {
     working = img.gaussianBlur(working, radius: 1);
@@ -209,7 +242,6 @@ Uint8List _processAiPixels(Map<String, dynamic> args) {
   } else if (styleName.contains('hdr')) {
     working = img.adjustColor(working, contrast: 1.24, saturation: 1.25);
   } else {
-    // 72 distinct procedural AI color grades
     final mode = styleIdx % 6;
     switch (mode) {
       case 0:
