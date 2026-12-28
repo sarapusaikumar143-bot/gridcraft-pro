@@ -89,7 +89,7 @@ class HomeDashboardScreen extends StatelessWidget {
                         ),
                         SizedBox(height: 4),
                         Text(
-                          'Up to 200 photos • 50+ layout styles • Ultra HD JPG/PNG/WEBP',
+                          '200 photos • 120+ Templates • 4K/8K AI Export',
                           style: TextStyle(
                             color: Colors.white70,
                             fontSize: 12,

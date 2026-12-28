@@ -17,11 +17,13 @@ class AspectRatioOption {
 class ExportResolution {
   final String id;
   final String label;
+  final String shortLabel;
   final int maxDimension;
 
   const ExportResolution({
     required this.id,
     required this.label,
+    required this.shortLabel,
     required this.maxDimension,
   });
 }
@@ -38,22 +40,55 @@ class ExportQualityOption {
   });
 }
 
+class ExportFormatOption {
+  final String id;
+  final String label;
+  final String extension;
+  final String subtitle;
+
+  const ExportFormatOption({
+    required this.id,
+    required this.label,
+    required this.extension,
+    required this.subtitle,
+  });
+}
+
 class AppConstants {
   AppConstants._();
 
   static const String appName = 'GridCraft Pro';
   static const String tagline = 'Transform Moments into Masterpieces';
-  static const String appVersion = '3.0.0 (Build 300)';
+  static const String appVersion = '4.0.0 (Build 400)';
   static const int maxCollagePhotos = 200;
   static const String defaultSavePath =
       '/storage/emulated/0/Pictures/GridCraftPro';
 
-  static const List<String> exportFormats = ['JPG', 'PNG', 'WEBP'];
+  static const List<ExportFormatOption> exportFormats = [
+    ExportFormatOption(
+      id: 'JPG',
+      label: 'JPEG',
+      extension: 'jpg',
+      subtitle: 'Universal • Best size',
+    ),
+    ExportFormatOption(
+      id: 'PNG',
+      label: 'PNG',
+      extension: 'png',
+      subtitle: 'Lossless • Crisp edges',
+    ),
+    ExportFormatOption(
+      id: 'WEBP',
+      label: 'WEBP',
+      extension: 'webp',
+      subtitle: 'Modern • High clarity',
+    ),
+  ];
 
   static const List<ExportQualityOption> qualityOptions = [
     ExportQualityOption(id: 'standard', label: 'Standard (75%)', percent: 75),
-    ExportQualityOption(id: 'high', label: 'High Detail (90%)', percent: 90),
-    ExportQualityOption(id: 'lossless', label: 'Ultra (100%)', percent: 100),
+    ExportQualityOption(id: 'high', label: 'High (90%)', percent: 90),
+    ExportQualityOption(id: 'lossless', label: 'Master (100%)', percent: 100),
   ];
 
   static const List<AspectRatioOption> aspectRatios = [
@@ -114,11 +149,32 @@ class AppConstants {
 
   static const List<ExportResolution> resolutions = [
     ExportResolution(
-        id: 'standard', label: 'Standard 1080px', maxDimension: 1080),
-    ExportResolution(id: 'hd', label: 'HD 2048px', maxDimension: 2048),
-    ExportResolution(id: 'uhd4k', label: '4K 4096px', maxDimension: 4096),
-    ExportResolution(id: 'uhd6k', label: 'Ultra HD 6144px', maxDimension: 6144),
-    ExportResolution(id: 'custom', label: 'Custom Size', maxDimension: 2048),
+        id: 'standard',
+        label: 'Full HD 1080px',
+        shortLabel: '1080p',
+        maxDimension: 1080),
+    ExportResolution(
+        id: 'hd', label: '2K QHD 2048px', shortLabel: '2K', maxDimension: 2048),
+    ExportResolution(
+        id: 'uhd4k',
+        label: '4K UHD 3840px',
+        shortLabel: '4K',
+        maxDimension: 3840),
+    ExportResolution(
+        id: 'uhd6k',
+        label: '6K Studio 6144px',
+        shortLabel: '6K',
+        maxDimension: 6144),
+    ExportResolution(
+        id: 'uhd8k',
+        label: '8K Ultra 7680px',
+        shortLabel: '8K',
+        maxDimension: 7680),
+    ExportResolution(
+        id: 'custom',
+        label: 'Custom Size',
+        shortLabel: 'Custom',
+        maxDimension: 2048),
   ];
 
   static const List<String> supportedLanguages = [

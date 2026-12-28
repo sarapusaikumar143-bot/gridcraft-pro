@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
+import '../../data/services/ai_engine_service.dart';
 import '../../state/app_state.dart';
 import '../drafts/drafts_screen.dart';
 
@@ -20,7 +21,7 @@ class ProfileSettingsScreen extends StatelessWidget {
         : AppConstants.resolutions
             .firstWhere(
               (r) => r.id == appState.resolutionId,
-              orElse: () => AppConstants.resolutions[1],
+              orElse: () => AppConstants.resolutions[2],
             )
             .label;
 
@@ -94,7 +95,7 @@ class ProfileSettingsScreen extends StatelessWidget {
                           Text(
                             appState.userBio,
                             style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
+                              color: Colors.white.withValues(alpha: 0.82),
                               fontSize: 12.5,
                             ),
                           ),
@@ -109,7 +110,7 @@ class ProfileSettingsScreen extends StatelessWidget {
                             child: Text(
                               appState.isSignedIn
                                   ? 'Google Account Synced'
-                                  : 'Local Studio Mode',
+                                  : 'Local Studio Mode • 4K/8K Ready',
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -157,7 +158,7 @@ class ProfileSettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // Creative Studio Analytics Grid (4 Detailed Cards)
+          // Creative Studio Analytics Grid
           Text('Creative Analytics', style: theme.textTheme.titleMedium),
           const SizedBox(height: 10),
           GridView.count(
@@ -196,8 +197,33 @@ class ProfileSettingsScreen extends StatelessWidget {
           ),
           const SizedBox(height: 20),
 
-          // Export & Quality Defaults
-          Text('Export & Quality Defaults', style: theme.textTheme.titleMedium),
+          // Google Gemini AI API Key Configuration
+          Text('Google AI (Gemini) Configuration',
+              style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                Icons.key_rounded,
+                color: appState.hasGoogleApiKey
+                    ? AppColors.emerald
+                    : AppColors.proPurple,
+              ),
+              title: const Text('Google Gemini API Key'),
+              subtitle: Text(
+                appState.hasGoogleApiKey
+                    ? 'Configured (${appState.googleApiKey.substring(0, appState.googleApiKey.length.clamp(0, 8))}••••)'
+                    : 'Tap to add your Google API key for real-time Gemini Vision & Captions',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => _configureGoogleApiKey(context, appState),
+            ),
+          ),
+          const SizedBox(height: 20),
+
+          // Export & 4K/8K Upscale Defaults
+          Text('Export & 4K/8K Quality Defaults',
+              style: theme.textTheme.titleMedium),
           const SizedBox(height: 8),
           Card(
             child: Column(
@@ -205,14 +231,14 @@ class ProfileSettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.image_outlined),
                   title: const Text('Default Format'),
-                  subtitle: Text('${appState.exportFormat} (High Quality)'),
+                  subtitle: Text(appState.exportFormat),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _pickFormat(context, appState),
                 ),
                 const Divider(height: 1),
                 ListTile(
                   leading: const Icon(Icons.aspect_ratio_rounded),
-                  title: const Text('Default Size & Resolution'),
+                  title: const Text('Default Resolution (up to 8K)'),
                   subtitle: Text(currentResLabel),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _pickResolution(context, appState),
@@ -224,6 +250,14 @@ class ProfileSettingsScreen extends StatelessWidget {
                   subtitle: Text('${appState.qualityPercent}%'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => _pickQuality(context, appState),
+                ),
+                const Divider(height: 1),
+                SwitchListTile(
+                  secondary: const Icon(Icons.auto_awesome_rounded),
+                  title: const Text('AI 4K / 8K Clarity Upscale'),
+                  subtitle: const Text('Sharpen & boost clarity on export'),
+                  value: appState.aiUpscaleDefault,
+                  onChanged: appState.setAiUpscaleDefault,
                 ),
               ],
             ),
@@ -304,8 +338,9 @@ class ProfileSettingsScreen extends StatelessWidget {
                     context,
                     'Help Center',
                     '1. Combine up to 200 photos from the Collage picker.\n'
-                    '2. Choose from 58+ layout styles & shapes.\n'
-                    '3. Export in JPG, PNG, or WEBP with custom dimensions and quality.',
+                    '2. Choose from 120+ Templates with live previews & 58+ layout styles.\n'
+                    '3. Add your Google Gemini API key above for real-time AI insights.\n'
+                    '4. Export up to 4K/8K in JPEG, PNG, or WEBP.',
                   ),
                 ),
                 const Divider(height: 1),
@@ -322,18 +357,8 @@ class ProfileSettingsScreen extends StatelessWidget {
                   onTap: () => SharePlus.instance.share(
                     ShareParams(
                       text:
-                          'Try GridCraft Pro — 200-Photo Collages, 50+ Layout Styles & 72 AI Filters!',
+                          'Try GridCraft Pro — 200-Photo Collages, 120+ Templates, 4K/8K Upscale & Real-Time AI!',
                     ),
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.privacy_tip_outlined),
-                  title: const Text('Privacy Policy'),
-                  onTap: () => _showInfoDialog(
-                    context,
-                    'Privacy Policy',
-                    'All photo editing and collage rendering happens locally on your device. Gallery permissions are used strictly to read and save your creations.',
                   ),
                 ),
                 const Divider(height: 1),
@@ -359,6 +384,75 @@ class ProfileSettingsScreen extends StatelessWidget {
       case ThemeMode.system:
         return 'System Default';
     }
+  }
+
+  void _configureGoogleApiKey(BuildContext context, AppState appState) {
+    final ctrl = TextEditingController(text: appState.googleApiKey);
+    bool testing = false;
+    String? statusMsg;
+
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Google Gemini API Key'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Stored securely on your device only. Used for real-time Gemini AI photo analysis, captions, and meme generation.',
+                style: TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Google API Key',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              if (statusMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  statusMsg!,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: testing
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        testing = true;
+                        statusMsg = 'Testing connection...';
+                      });
+                      final (_, msg) =
+                          await AiEngineService.testGoogleApiKey(ctrl.text);
+                      if (ctx.mounted) {
+                        setDialogState(() {
+                          testing = false;
+                          statusMsg = msg;
+                        });
+                      }
+                    },
+              child: const Text('Test Key'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await appState.setGoogleApiKey(ctrl.text);
+                if (ctx.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _editProfileDialog(BuildContext context, AppState appState) {
@@ -418,12 +512,13 @@ class ProfileSettingsScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: AppConstants.exportFormats.map((fmt) {
             return ListTile(
-              title: Text(fmt),
-              trailing: appState.exportFormat == fmt
+              title: Text(fmt.label),
+              subtitle: Text(fmt.subtitle),
+              trailing: appState.exportFormat == fmt.id
                   ? const Icon(Icons.check_rounded)
                   : null,
               onTap: () {
-                appState.setExportFormat(fmt);
+                appState.setExportFormat(fmt.id);
                 Navigator.pop(ctx);
               },
             );
@@ -460,8 +555,8 @@ class ProfileSettingsScreen extends StatelessWidget {
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: AppConstants.resolutions.map((r) {
             return ListTile(
               title: Text(r.label),
@@ -489,7 +584,7 @@ class ProfileSettingsScreen extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Default Custom Size (px)'),
+        title: const Text('Default Custom Size (Max 7680px)'),
         content: Row(
           children: [
             Expanded(

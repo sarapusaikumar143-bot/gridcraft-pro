@@ -8,20 +8,22 @@ class AppState extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
   bool _onboardingDone = false;
 
-  // All studio features are unlocked for free (no subscriptions/ads)
+  // All studio features are unlocked (no subscriptions/ads)
   final bool isPro = true;
   final bool adsRemoved = true;
 
-  String _resolutionId = 'hd';
+  String _resolutionId = 'uhd4k';
   String _exportFormat = 'JPG';
   int _qualityPercent = 90;
-  int _customWidth = 2048;
-  int _customHeight = 2048;
+  int _customWidth = 3840;
+  int _customHeight = 3840;
+  bool _aiUpscaleDefault = true;
+  String _googleApiKey = '';
   String _language = 'English';
   String _savePath = AppConstants.defaultSavePath;
   int _cacheBytes = 48128;
   String _userName = 'Creative Studio';
-  String _userBio = 'Collage Artist • Photography & AI Edits';
+  String _userBio = 'Collage Artist • 4K/8K AI Studio';
   bool _isSignedIn = false;
   int _savedCreationsCount = 12;
   int _editedPhotosCount = 8;
@@ -35,6 +37,9 @@ class AppState extends ChangeNotifier {
   int get qualityPercent => _qualityPercent;
   int get customWidth => _customWidth;
   int get customHeight => _customHeight;
+  bool get aiUpscaleDefault => _aiUpscaleDefault;
+  String get googleApiKey => _googleApiKey;
+  bool get hasGoogleApiKey => _googleApiKey.trim().isNotEmpty;
   bool get highQuality => _qualityPercent >= 90;
   String get language => _language;
   String get savePath => _savePath;
@@ -58,16 +63,17 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
     _onboardingDone = prefs.getBool('onboardingDone') ?? false;
-    _resolutionId = prefs.getString('resolutionId') ?? 'hd';
+    _resolutionId = prefs.getString('resolutionId') ?? 'uhd4k';
     _exportFormat = prefs.getString('exportFormat') ?? 'JPG';
     _qualityPercent = prefs.getInt('qualityPercent') ?? 90;
-    _customWidth = prefs.getInt('customWidth') ?? 2048;
-    _customHeight = prefs.getInt('customHeight') ?? 2048;
+    _customWidth = prefs.getInt('customWidth') ?? 3840;
+    _customHeight = prefs.getInt('customHeight') ?? 3840;
+    _aiUpscaleDefault = prefs.getBool('aiUpscaleDefault') ?? true;
+    _googleApiKey = prefs.getString('googleApiKey') ?? '';
     _language = prefs.getString('language') ?? 'English';
     _savePath = prefs.getString('savePath') ?? AppConstants.defaultSavePath;
     _userName = prefs.getString('userName') ?? 'Creative Studio';
-    _userBio = prefs.getString('userBio') ??
-        'Collage Artist • Photography & AI Edits';
+    _userBio = prefs.getString('userBio') ?? 'Collage Artist • 4K/8K AI Studio';
     _savedCreationsCount = prefs.getInt('savedCreationsCount') ?? 12;
     _editedPhotosCount = prefs.getInt('editedPhotosCount') ?? 8;
     final themeIndex = prefs.getInt('themeMode') ?? 0;
@@ -139,9 +145,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setAiUpscaleDefault(bool enabled) async {
+    _aiUpscaleDefault = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('aiUpscaleDefault', enabled);
+    notifyListeners();
+  }
+
+  Future<void> setGoogleApiKey(String key) async {
+    _googleApiKey = key.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('googleApiKey', _googleApiKey);
+    notifyListeners();
+  }
+
   Future<void> setCustomSize(int width, int height) async {
-    _customWidth = width.clamp(256, 8192);
-    _customHeight = height.clamp(256, 8192);
+    _customWidth = width.clamp(256, 7680);
+    _customHeight = height.clamp(256, 7680);
     _resolutionId = 'custom';
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('customWidth', _customWidth);

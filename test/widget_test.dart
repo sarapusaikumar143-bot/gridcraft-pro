@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gridcraft_pro/data/services/export_service.dart';
 import 'package:gridcraft_pro/data/services/layout_catalog.dart';
+import 'package:gridcraft_pro/data/services/template_catalog.dart';
 import 'package:gridcraft_pro/main.dart';
 import 'package:gridcraft_pro/state/app_state.dart';
 import 'package:gridcraft_pro/state/collage_state.dart';
@@ -16,8 +18,36 @@ void main() {
     expect(layoutsFor200.first.cells.length, 200);
   });
 
-  test('CollageState supports swapping slots and undo/redo', () {
+  test('TemplateCatalog provides 100+ categorized templates', () {
+    final all = TemplateCatalog.allTemplates;
+    expect(all.length, greaterThanOrEqualTo(100));
+    expect(TemplateCatalog.byCategory('Wedding'), isNotEmpty);
+    expect(TemplateCatalog.byCategory('Holiday'), isNotEmpty);
+  });
+
+  test('ExportService preserves aspect ratio up to 4K and 8K', () {
+    final (w4k, h4k) = ExportService.computeAspectDimensions(
+      sourceWidth: 800,
+      sourceHeight: 1000,
+      maxDimension: 3840,
+    );
+    expect(h4k, 3840);
+    expect(w4k, 3072);
+
+    final (w8k, h8k) = ExportService.computeAspectDimensions(
+      sourceWidth: 1920,
+      sourceHeight: 1080,
+      maxDimension: 7680,
+    );
+    expect(w8k, 7680);
+    expect(h8k, 4320);
+  });
+
+  test('CollageState supports template loading, swapping, and undo/redo', () {
     final state = CollageState();
+    state.loadTemplate(TemplateCatalog.allTemplates.first);
+    expect(state.slots.length, TemplateCatalog.allTemplates.first.photoCount);
+
     state.loadWithSamplePhotos(3);
     final firstLabel = state.slots[0].label;
     final secondLabel = state.slots[1].label;

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
@@ -32,7 +33,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
   LayoutCategory _layoutCategory = LayoutCategory.classic;
   bool _doodleMode = false;
   List<Offset> _currentStroke = [];
-  final Color _doodleColor = AppColors.coralRed;
+  Color _doodleColor = AppColors.coralRed;
 
   static const _dockItems = [
     ('Layout', Icons.grid_view_rounded),
@@ -91,7 +92,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
   Future<void> _exportCollage() async {
     final collage = context.read<CollageState>();
     collage.selectSlot(null);
-    await Future.delayed(const Duration(milliseconds: 50));
+    await Future.delayed(const Duration(milliseconds: 60));
     final pngBytes = await ExportService.captureBoundary(_canvasKey);
     if (!mounted) return;
     Navigator.push(
@@ -116,7 +117,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
           '• Tap any photo to zoom, rotate, flip, or open Photo Editor PRO.\n'
           '• Long-press and drag any photo onto another cell to swap positions.\n'
           '• Drag the blue resize handle on a selected cell to adjust grid proportions.\n'
-          '• Choose from 58+ layout styles & shapes across 8 categories.',
+          '• Tap any Text or Sticker overlay to remove it, or drag to reposition.',
         ),
         actions: [
           FilledButton(
@@ -130,44 +131,100 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
 
   void _addTextDialog() {
     final controller = TextEditingController();
+    Color pickedColor = Colors.white;
+    const textColors = [
+      Colors.white,
+      Colors.black,
+      Color(0xFFEF4444),
+      Color(0xFFF59E0B),
+      Color(0xFF06B6D4),
+      Color(0xFFEC4899),
+    ];
+
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Collage Text'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Enter caption or title...',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (controller.text.trim().isNotEmpty) {
-                context.read<CollageState>().addTextLayer(
-                      TextOverlayItem(
-                        id: 'txt_${DateTime.now().millisecondsSinceEpoch}',
-                        text: controller.text.trim(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Collage Text'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: controller,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  hintText: 'Enter caption or title...',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: textColors.map((c) {
+                  return GestureDetector(
+                    onTap: () => setDialogState(() => pickedColor = c),
+                    child: Container(
+                      width: 26,
+                      height: 26,
+                      decoration: BoxDecoration(
+                        color: c,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: pickedColor == c
+                              ? AppColors.electricBlue
+                              : Colors.grey,
+                          width: pickedColor == c ? 3 : 1,
+                        ),
                       ),
-                    );
-              }
-              Navigator.pop(ctx);
-            },
-            child: const Text('Add'),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
           ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (controller.text.trim().isNotEmpty) {
+                  context.read<CollageState>().addTextLayer(
+                        TextOverlayItem(
+                          id: 'txt_${DateTime.now().millisecondsSinceEpoch}',
+                          text: controller.text.trim(),
+                          color: pickedColor,
+                        ),
+                      );
+                }
+                Navigator.pop(ctx);
+              },
+              child: const Text('Add'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   void _addStickerSheet() {
-    const stickers = ['✨', '❤️', '🔥', '🎉', '🌸', '😎', '📸', '⭐', '🦋', '💫'];
+    const stickers = [
+      '✨',
+      '❤️',
+      '🔥',
+      '🎉',
+      '🌸',
+      '😎',
+      '📸',
+      '⭐',
+      '🦋',
+      '💫',
+      '🎂',
+      '🌈',
+      '👑',
+      '💎',
+    ];
     showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -223,6 +280,11 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
             },
           ),
           actions: [
+            IconButton(
+              tooltip: 'Shuffle Photos',
+              onPressed: collage.shuffleSlots,
+              icon: const Icon(Icons.shuffle_rounded),
+            ),
             IconButton(
               tooltip: 'Undo',
               onPressed: collage.canUndo ? collage.undo : null,
@@ -292,7 +354,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                               }
                             : null,
                         child: Container(
-                          padding: EdgeInsets.all(collage.outerMargin),
+                          clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             color: collage.backgroundGradient == null
                                 ? collage.backgroundColor
@@ -308,105 +370,140 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                               ),
                             ],
                           ),
-                          child: LayoutBuilder(
-                            builder: (context, constraints) {
-                              final w = constraints.maxWidth;
-                              final h = constraints.maxHeight;
-                              return Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  // Grid Cells
-                                  for (int i = 0;
-                                      i < collage.cells.length &&
-                                          i < collage.slots.length;
-                                      i++)
-                                    _buildCell(
-                                      context,
-                                      collage,
-                                      i,
-                                      w,
-                                      h,
-                                    ),
-
-                                  // Doodle Strokes
-                                  if (collage.doodleStrokes.isNotEmpty ||
-                                      _currentStroke.isNotEmpty)
-                                    IgnorePointer(
-                                      child: CustomPaint(
-                                        size: Size(w, h),
-                                        painter: _DoodlePainter(
-                                          strokes: collage.doodleStrokes,
-                                          activePoints: _currentStroke,
-                                          activeColor: _doodleColor,
-                                        ),
-                                      ),
-                                    ),
-
-                                  // Text Overlays
-                                  for (final txt in collage.textLayers)
-                                    Positioned(
-                                      left: txt.position.dx * w - 60,
-                                      top: txt.position.dy * h - 18,
-                                      child: GestureDetector(
-                                        onPanUpdate: (d) {
-                                          final nx = ((txt.position.dx * w +
-                                                      d.delta.dx) /
-                                                  w)
-                                              .clamp(0.05, 0.95);
-                                          final ny = ((txt.position.dy * h +
-                                                      d.delta.dy) /
-                                                  h)
-                                              .clamp(0.05, 0.95);
-                                          collage.updateTextPosition(
-                                              txt.id, Offset(nx, ny));
-                                        },
-                                        child: Text(
-                                          txt.text,
-                                          style: TextStyle(
-                                            color: txt.color,
-                                            fontSize: txt.fontSize,
-                                            fontWeight: FontWeight.w800,
-                                            shadows: txt.hasShadow
-                                                ? const [
-                                                    Shadow(
-                                                      color: Colors.black54,
-                                                      blurRadius: 6,
-                                                      offset: Offset(1, 2),
-                                                    ),
-                                                  ]
-                                                : null,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // Real Blurred Photo Background when enabled
+                              if (collage.blurBackground &&
+                                  collage.slots.isNotEmpty)
+                                ImageFiltered(
+                                  imageFilter: ui.ImageFilter.blur(
+                                    sigmaX: 18,
+                                    sigmaY: 18,
+                                  ),
+                                  child: Opacity(
+                                    opacity: 0.85,
+                                    child: collage.slots.first.filePath !=
+                                                null &&
+                                            File(collage.slots.first.filePath!)
+                                                .existsSync()
+                                        ? Image.file(
+                                            File(collage.slots.first.filePath!),
+                                            fit: BoxFit.cover,
+                                          )
+                                        : Container(
+                                            color: collage
+                                                .slots.first.fallbackColor,
                                           ),
-                                        ),
-                                      ),
-                                    ),
+                                  ),
+                                ),
 
-                                  // Sticker Overlays
-                                  for (final stk in collage.stickerLayers)
-                                    Positioned(
-                                      left: stk.position.dx * w - 22,
-                                      top: stk.position.dy * h - 22,
-                                      child: GestureDetector(
-                                        onPanUpdate: (d) {
-                                          final nx = ((stk.position.dx * w +
-                                                      d.delta.dx) /
-                                                  w)
-                                              .clamp(0.05, 0.95);
-                                          final ny = ((stk.position.dy * h +
-                                                      d.delta.dy) /
-                                                  h)
-                                              .clamp(0.05, 0.95);
-                                          collage.updateStickerPosition(
-                                              stk.id, Offset(nx, ny));
-                                        },
-                                        child: Text(
-                                          stk.emoji,
-                                          style: TextStyle(fontSize: stk.size),
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              );
-                            },
+                              // Inner Margin Padding + Cells + Overlays
+                              Padding(
+                                padding: EdgeInsets.all(collage.outerMargin),
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final w = constraints.maxWidth;
+                                    final h = constraints.maxHeight;
+                                    return Stack(
+                                      clipBehavior: Clip.none,
+                                      children: [
+                                        for (int i = 0;
+                                            i < collage.cells.length &&
+                                                i < collage.slots.length;
+                                            i++)
+                                          _buildCell(
+                                            context,
+                                            collage,
+                                            i,
+                                            w,
+                                            h,
+                                          ),
+
+                                        if (collage.doodleStrokes.isNotEmpty ||
+                                            _currentStroke.isNotEmpty)
+                                          IgnorePointer(
+                                            child: CustomPaint(
+                                              size: Size(w, h),
+                                              painter: _DoodlePainter(
+                                                strokes: collage.doodleStrokes,
+                                                activePoints: _currentStroke,
+                                                activeColor: _doodleColor,
+                                              ),
+                                            ),
+                                          ),
+
+                                        for (final txt in collage.textLayers)
+                                          Positioned(
+                                            left: txt.position.dx * w - 60,
+                                            top: txt.position.dy * h - 18,
+                                            child: GestureDetector(
+                                              onTap: () =>
+                                                  collage.removeTextLayer(txt.id),
+                                              onPanUpdate: (d) {
+                                                final nx = ((txt.position.dx * w +
+                                                            d.delta.dx) /
+                                                        w)
+                                                    .clamp(0.05, 0.95);
+                                                final ny = ((txt.position.dy * h +
+                                                            d.delta.dy) /
+                                                        h)
+                                                    .clamp(0.05, 0.95);
+                                                collage.updateTextPosition(
+                                                    txt.id, Offset(nx, ny));
+                                              },
+                                              child: Text(
+                                                txt.text,
+                                                style: TextStyle(
+                                                  color: txt.color,
+                                                  fontSize: txt.fontSize,
+                                                  fontWeight: FontWeight.w800,
+                                                  shadows: txt.hasShadow
+                                                      ? const [
+                                                          Shadow(
+                                                            color: Colors.black54,
+                                                            blurRadius: 6,
+                                                            offset: Offset(1, 2),
+                                                          ),
+                                                        ]
+                                                      : null,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+
+                                        for (final stk in collage.stickerLayers)
+                                          Positioned(
+                                            left: stk.position.dx * w - 22,
+                                            top: stk.position.dy * h - 22,
+                                            child: GestureDetector(
+                                              onTap: () => collage
+                                                  .removeStickerLayer(stk.id),
+                                              onPanUpdate: (d) {
+                                                final nx = ((stk.position.dx * w +
+                                                            d.delta.dx) /
+                                                        w)
+                                                    .clamp(0.05, 0.95);
+                                                final ny = ((stk.position.dy * h +
+                                                            d.delta.dy) /
+                                                        h)
+                                                    .clamp(0.05, 0.95);
+                                                collage.updateStickerPosition(
+                                                    stk.id, Offset(nx, ny));
+                                              },
+                                              child: Text(
+                                                stk.emoji,
+                                                style: TextStyle(
+                                                    fontSize: stk.size),
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -660,7 +757,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
 
   Widget _buildDockPanel(BuildContext context, CollageState collage) {
     switch (_dockTab) {
-      case 0: // Layout (58+ designs across 8 categories, all unlocked)
+      case 0: // Layout
         final layouts = LayoutCatalog.forPhotoCount(
           collage.slots.length,
           category: _layoutCategory,
@@ -671,7 +768,8 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
               height: 40,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                 children: LayoutCategory.values.map((cat) {
                   final active = cat == _layoutCategory;
                   return Padding(
@@ -698,7 +796,7 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
                   return GestureDetector(
                     onTap: () => collage.setLayout(l),
                     child: Container(
-                      width: 78,
+                      width: 80,
                       margin: const EdgeInsets.only(right: 10),
                       padding: const EdgeInsets.all(6),
                       decoration: BoxDecoration(
@@ -822,11 +920,11 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
           children: [
-            ActionChip(
+            FilterChip(
               avatar: const Icon(Icons.blur_on_rounded, size: 18),
               label: const Text('Blur BG'),
-              onPressed: () =>
-                  collage.setBackground(blur: !collage.blurBackground),
+              selected: collage.blurBackground,
+              onSelected: (v) => collage.setBackground(blur: v),
             ),
             const SizedBox(width: 10),
             ActionChip(
@@ -880,36 +978,49 @@ class _CollageStudioScreenState extends State<CollageStudioScreen> {
         );
 
       default: // Filter, Sticker, Text, Doodle
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _ToolActionBtn(
-              icon: Icons.text_fields_rounded,
-              label: 'Text',
-              onTap: _addTextDialog,
-            ),
-            _ToolActionBtn(
-              icon: Icons.emoji_emotions_outlined,
-              label: 'Sticker',
-              onTap: _addStickerSheet,
-            ),
-            _ToolActionBtn(
-              icon: Icons.brush_rounded,
-              label: _doodleMode ? 'Drawing ON' : 'Doodle',
-              active: _doodleMode,
-              onTap: () => setState(() => _doodleMode = !_doodleMode),
-            ),
-            _ToolActionBtn(
-              icon: Icons.auto_fix_high_rounded,
-              label: 'Edit PRO',
-              onTap: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(builder: (_) => const PhotoEditorScreen()),
-                );
-              },
-            ),
-          ],
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              _ToolActionBtn(
+                icon: Icons.text_fields_rounded,
+                label: 'Text',
+                onTap: _addTextDialog,
+              ),
+              _ToolActionBtn(
+                icon: Icons.emoji_emotions_outlined,
+                label: 'Sticker',
+                onTap: _addStickerSheet,
+              ),
+              _ToolActionBtn(
+                icon: Icons.brush_rounded,
+                label: _doodleMode ? 'Drawing ON' : 'Doodle',
+                active: _doodleMode,
+                onTap: () => setState(() {
+                  _doodleMode = !_doodleMode;
+                  _doodleColor = AppColors.coralRed;
+                }),
+              ),
+              if (collage.doodleStrokes.isNotEmpty)
+                _ToolActionBtn(
+                  icon: Icons.layers_clear_rounded,
+                  label: 'Clear Ink',
+                  onTap: collage.clearDoodles,
+                ),
+              _ToolActionBtn(
+                icon: Icons.auto_fix_high_rounded,
+                label: 'Edit PRO',
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => const PhotoEditorScreen()),
+                  );
+                },
+              ),
+            ],
+          ),
         );
     }
   }
@@ -940,6 +1051,14 @@ class _SelectedCellToolbar extends StatelessWidget {
             ),
           ),
           IconButton(
+            tooltip: 'Zoom Out',
+            icon: const Icon(Icons.zoom_out_rounded, size: 20),
+            onPressed: () => collage.updateSlot(
+              index,
+              slot.copyWith(scale: (slot.scale - 0.15).clamp(0.5, 3.0)),
+            ),
+          ),
+          IconButton(
             tooltip: 'Rotate 90°',
             icon: const Icon(Icons.rotate_right_rounded, size: 20),
             onPressed: () => collage.updateSlot(
@@ -960,12 +1079,13 @@ class _SelectedCellToolbar extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => PhotoEditorScreen(initialFilePath: slot.filePath),
+                  builder: (_) =>
+                      PhotoEditorScreen(initialFilePath: slot.filePath),
                 ),
               );
             },
             icon: const Icon(Icons.tune_rounded, size: 16),
-            label: const Text('Edit Cell'),
+            label: const Text('Edit'),
           ),
         ],
       ),

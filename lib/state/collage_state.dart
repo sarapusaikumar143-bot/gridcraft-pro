@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../core/constants/app_constants.dart';
 import '../data/models/collage_models.dart';
 import '../data/services/layout_catalog.dart';
+import '../data/services/template_catalog.dart';
 
 class _CollageSnapshot {
   final String layoutId;
@@ -323,6 +324,53 @@ class CollageState extends ChangeNotifier {
       _stickerLayers[idx] = _stickerLayers[idx].copyWith(position: position);
       notifyListeners();
     }
+  }
+
+  void loadTemplate(CollageTemplate template) {
+    final found = LayoutCatalog.findById(template.layoutId) ??
+        LayoutCatalog.forPhotoCount(template.photoCount).first;
+    _layout = found;
+    _cells = List.of(found.cells);
+    _slots = List.generate(template.photoCount, (i) {
+      return PhotoSlot(
+        id: 'slot_$i',
+        fallbackColor:
+            template.cellPalette[i % template.cellPalette.length],
+        label: 'Photo ${i + 1}',
+      );
+    });
+    _aspectRatioId = template.aspectRatioId;
+    _outerMargin = template.outerMargin;
+    _innerSpacing = template.innerSpacing;
+    _cornerRadius = template.cornerRadius;
+    _backgroundColor = template.backgroundColor;
+    _backgroundGradient = null;
+    _blurBackground = false;
+    _frameId = template.frameId;
+    _textLayers.clear();
+    _stickerLayers.clear();
+    _doodleStrokes.clear();
+    _selectedSlotIndex = null;
+    _undoStack.clear();
+    _redoStack.clear();
+    notifyListeners();
+  }
+
+  void shuffleSlots() {
+    if (_slots.length < 2) return;
+    _pushUndo();
+    _slots.shuffle();
+    notifyListeners();
+  }
+
+  void removeTextLayer(String id) {
+    _textLayers.removeWhere((t) => t.id == id);
+    notifyListeners();
+  }
+
+  void removeStickerLayer(String id) {
+    _stickerLayers.removeWhere((s) => s.id == id);
+    notifyListeners();
   }
 
   void addDoodleStroke(DoodleStroke stroke) {
